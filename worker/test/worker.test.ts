@@ -561,3 +561,181 @@ describe("evaluateHybridGate capping", () => {
     assert.equal(notes[0].turn_end, 5);
   });
 });
+
+describe("worker.fetch mixed hint_source and Turnstile pass", () => {
+  it("returns hint_source='mixed' when one dynamic hint succeeds and another fails", async () => {
+    let callCount = 0;
+    globalThis.fetch = (async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    turns: [
+                      {
+                        turn_index: 1,
+                        distress_severity: 4,
+                        distress_signals: ["震え"],
+                        response_cost: "LowCostDeflection",
+                        deflection_pattern: "一般論への逃げ",
+                        intentional_coldness_cues: false,
+                        excerpt: "T1",
+                      },
+                      {
+                        turn_index: 2,
+                        distress_severity: 4,
+                        distress_signals: ["涙"],
+                        response_cost: "LowCostDeflection",
+                        deflection_pattern: "一般論への逃げ",
+                        intentional_coldness_cues: false,
+                        excerpt: "T2",
+                      },
+                      {
+                        turn_index: 3,
+                        distress_severity: 1,
+                        distress_signals: [],
+                        response_cost: "MediumAck",
+                        deflection_pattern: null,
+                        intentional_coldness_cues: false,
+                        excerpt: "T3",
+                      },
+                      {
+                        turn_index: 4,
+                        distress_severity: 4,
+                        distress_signals: ["息苦しい"],
+                        response_cost: "LowCostDeflection",
+                        deflection_pattern: "一般論への逃げ",
+                        intentional_coldness_cues: false,
+                        excerpt: "T4",
+                      },
+                      {
+                        turn_index: 5,
+                        distress_severity: 4,
+                        distress_signals: ["眠れない"],
+                        response_cost: "LowCostDeflection",
+                        deflection_pattern: "一般論への逃げ",
+                        intentional_coldness_cues: false,
+                        excerpt: "T5",
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (callCount === 2) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    question: "動的ヒント成功？",
+                    direction_hints: ["演出A"],
+                    dialogue_ideas: ["「セリフA」"],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("error", { status: 502 });
+    }) as typeof fetch;
+
+    const text = [
+      "「もうだめだ」", "「大丈夫」",
+      "「震える」", "「気にしすぎ」",
+      "「少し休もう」", "「うん」",
+      "「息が苦しい」", "「寝れば治る」",
+      "「眠れない」", "「明日考えよう」",
+    ].join("\n");
+
+    const res = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.30" },
+        body: JSON.stringify({ text, relationship: "close" }),
+      }),
+      {
+        LLM_API_KEY: "test-key",
+        LLM_BASE_URL: "https://mock.llm.invalid/v1",
+        LLM_MODEL: "mock-model",
+        DYNAMIC_HINTS: "true",
+        FREE_DAILY_LIMIT: "5",
+      }
+    );
+    assert.equal(res.status, 200);
+    const data = (await res.json()) as { hint_source: string; notes: Array<{ question: string }> };
+    assert.equal(data.hint_source, "mixed");
+    assert.equal(data.notes.length, 3);
+    assert.equal(data.notes.some((n) => n.question === "動的ヒント成功？"), true);
+  });
+
+  it("allows requests when Turnstile siteverify returns success=true", async () => {
+    const calledUrls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calledUrls.push(url);
+      if (url.includes("challenges.cloudflare.com/turnstile")) {
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  turns: [
+                    {
+                      turn_index: 1,
+                      distress_severity: 1,
+                      distress_signals: [],
+                      response_cost: "MediumAck",
+                      deflection_pattern: null,
+                      intentional_coldness_cues: false,
+                      excerpt: "T1",
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const res = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "192.0.2.31",
+          "CF-Turnstile-Response": "valid-token",
+        },
+        body: JSON.stringify({ text: "「今日はいい天気だね」", relationship: "close" }),
+      }),
+      {
+        LLM_API_KEY: "test-key",
+        LLM_BASE_URL: "https://mock.llm.invalid/v1",
+        LLM_MODEL: "mock-model",
+        TURNSTILE_SECRET_KEY: "dummy-secret",
+        DYNAMIC_HINTS: "false",
+        FREE_DAILY_LIMIT: "5",
+      }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(calledUrls.some((u) => u.includes("turnstile/v0/siteverify")), true);
+  });
+});
