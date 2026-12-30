@@ -1,0 +1,10 @@
+name = "fusen-editor-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+FREE_DAILY_LIMIT = "2"
+MAX_CHARS = "6000"
+LLM_BASE_URL = "https://api.openai.com/v1"
+LLM_MODEL = "gpt-4o-mini"
+ALLOWED_ORIGIN = "*"

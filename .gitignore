@@ -1,0 +1,6 @@
+/target/
+/worker/node_modules/
+/worker/.wrangler/
+.env
+.dev.vars
+*.log

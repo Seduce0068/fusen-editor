@@ -1,0 +1,217 @@
+use fusen_editor::fixtures::{all_cases, TestCase};
+use fusen_editor::gate::{evaluate_episode, GateConfig};
+use fusen_editor::json_parser::{parse_and_validate_turns, parse_json_from_llm};
+use fusen_editor::prompts::build_blind_extractor_prompt;
+use fusen_editor::splitter::split_into_turns;
+use std::io::Read;
+
+fn run_offline() {
+    let cfg = GateConfig::default();
+    let cases = all_cases();
+    let mut tp = 0usize;
+    let mut tn = 0usize;
+    let mut fp = 0usize;
+    let mut fn_count = 0usize;
+
+    println!("=== Novel Harness Hybrid Gate Offline PoC ===");
+    for c in &cases {
+        let blocks = split_into_turns(c.sample_episode_text);
+        assert_eq!(blocks.len(), c.turns.len(), "Splitter mismatch on {}", c.id);
+        let alerts = evaluate_episode(
+            c.relationship,
+            c.author_declared_intentional_coldness,
+            &c.turns,
+            &cfg,
+        );
+        let triggered = !alerts.is_empty();
+        match (c.expected_alert, triggered) {
+            (true, true) => tp += 1,
+            (false, false) => tn += 1,
+            (false, true) => fp += 1,
+            (true, false) => fn_count += 1,
+        }
+        println!(
+            "[{}] {} (turns={}) -> expected={}, triggered={}, alerts={}",
+            if triggered == c.expected_alert { "PASS" } else { "FAIL" },
+            c.id,
+            blocks.len(),
+            c.expected_alert,
+            triggered,
+            alerts.len()
+        );
+    }
+    println!(
+        "Summary: total={} | TP={} TN={} FP={} FN={}",
+        cases.len(),
+        tp,
+        tn,
+        fp,
+        fn_count
+    );
+    assert_eq!(fp, 0);
+    assert_eq!(fn_count, 0);
+}
+
+fn find_case(id: &str) -> TestCase {
+    all_cases()
+        .into_iter()
+        .find(|c| c.id == id || c.id.starts_with(id))
+        .unwrap_or_else(|| panic!("Unknown case id: {id}"))
+}
+
+fn run_eval_batch_stdin() {
+    let mut buf = String::new();
+    std::io::stdin()
+        .read_to_string(&mut buf)
+        .expect("Failed to read stdin");
+    let root = parse_json_from_llm(&buf).expect("Failed to parse LLM JSON");
+    let cases_arr = root
+        .get("cases")
+        .and_then(|v| v.as_arr())
+        .expect("Missing 'cases' array in batch JSON");
+
+    let cfg = GateConfig::default();
+    let mut tp = 0usize;
+    let mut tn = 0usize;
+    let mut fp = 0usize;
+    let mut fn_count = 0usize;
+    let mut validation_errors = 0usize;
+
+    for item in cases_arr {
+        let id = item
+            .get("id")
+            .and_then(|v| v.as_str())
+            .expect("Missing case id");
+        let c = find_case(id);
+        let expected_turns = split_into_turns(c.sample_episode_text).len();
+        match parse_and_validate_turns(item, expected_turns) {
+            Ok(turns) => {
+                let alerts = evaluate_episode(
+                    c.relationship,
+                    c.author_declared_intentional_coldness,
+                    &turns,
+                    &cfg,
+                );
+                let triggered = !alerts.is_empty();
+                let pass = triggered == c.expected_alert;
+                match (c.expected_alert, triggered) {
+                    (true, true) => tp += 1,
+                    (false, false) => tn += 1,
+                    (false, true) => fp += 1,
+                    (true, false) => fn_count += 1,
+                }
+                let sev_summary: Vec<String> = turns
+                    .iter()
+                    .map(|t| {
+                        format!(
+                            "T{}:sev={},cost={:?},cold={}",
+                            t.turn_index,
+                            t.distress_severity,
+                            t.response_cost,
+                            t.intentional_coldness_cues
+                        )
+                    })
+                    .collect();
+                println!(
+                    "[{}] {} (1:1 turns={}/{}) -> expected={}, triggered={}, alerts={} | {}",
+                    if pass { "PASS" } else { "FAIL" },
+                    c.id,
+                    turns.len(),
+                    expected_turns,
+                    c.expected_alert,
+                    triggered,
+                    alerts.len(),
+                    sev_summary.join(" ; ")
+                );
+                for (i, a) in alerts.iter().enumerate() {
+                    println!("  付箋#{}: {:?} (T{}..T{}) -> {}", i + 1, a.kind, a.turn_start, a.turn_end, a.question);
+                }
+            }
+            Err(e) => {
+                validation_errors += 1;
+                println!("[SCHEMA_ERR] {} -> {}", c.id, e);
+            }
+        }
+    }
+
+    println!(
+        "Batch Summary: evaluated={} | TP={} TN={} FP={} FN={} | schema_errors={}",
+        cases_arr.len(),
+        tp,
+        tn,
+        fp,
+        fn_count,
+        validation_errors
+    );
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("prompt") => {
+            let id = args.get(2).expect("Usage: prompt <case_id>");
+            let c = find_case(id);
+            let blocks = split_into_turns(c.sample_episode_text);
+            println!("{}", build_blind_extractor_prompt(&blocks));
+        }
+        Some("eval-batch") => run_eval_batch_stdin(),
+        _ => run_offline(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fusen_editor::prompts::build_editor_hint_prompt;
+
+    #[test]
+    fn splitter_matches_all_fixture_turn_counts() {
+        for c in all_cases() {
+            let blocks = split_into_turns(c.sample_episode_text);
+            assert_eq!(
+                blocks.len(),
+                c.turns.len(),
+                "Turn count mismatch on {}",
+                c.id
+            );
+        }
+    }
+
+    #[test]
+    fn json_parser_enforces_1_to_1_turn_cardinality() {
+        let collapsed = r#"{"turns":[{"turn_index":1,"distress_severity":5,"response_cost":"LowCostDeflection","intentional_coldness_cues":false}]}"#;
+        let val = parse_json_from_llm(collapsed).unwrap();
+        let err = parse_and_validate_turns(&val, 2).unwrap_err();
+        assert!(err.contains("Turn cardinality mismatch"));
+    }
+
+    #[test]
+    fn json_parser_accepts_fenced_valid_output() {
+        let raw = "```json\n{\"turns\":[{\"turn_index\":1,\"distress_severity\":5,\"distress_signals\":[\"消えたい\"],\"response_cost\":\"LowCostDeflection\",\"deflection_pattern\":\"一般論\",\"intentional_coldness_cues\":false,\"excerpt\":\"...\"},{\"turn_index\":2,\"distress_severity\":5,\"distress_signals\":[\"涙\"],\"response_cost\":\"LowCostDeflection\",\"deflection_pattern\":\"話題逸らし\",\"intentional_coldness_cues\":false,\"excerpt\":\"...\"}]}\n```";
+        let val = parse_json_from_llm(raw).unwrap();
+        let turns = parse_and_validate_turns(&val, 2).unwrap();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].distress_severity, 5);
+    }
+
+    #[test]
+    fn hybrid_gate_achieves_zero_fp_and_zero_fn_on_benchmark() {
+        let cfg = GateConfig::default();
+        for c in all_cases() {
+            let alerts = evaluate_episode(
+                c.relationship,
+                c.author_declared_intentional_coldness,
+                &c.turns,
+                &cfg,
+            );
+            assert_eq!(!alerts.is_empty(), c.expected_alert, "Mismatch on {}", c.id);
+        }
+    }
+
+    #[test]
+    fn editor_hint_prompt_forbids_full_rewrite_and_raw_scores() {
+        let p = build_editor_hint_prompt("AとBは親友", "抜粋", "温度差検知");
+        assert!(p.contains("段落リライト）は絶対にしない"));
+        assert!(p.contains("内部スコアや専門用語は書かない"));
+    }
+}

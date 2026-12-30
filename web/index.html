@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ふせん編集室 — 1話貼るだけ温度差チェッカー</title>
+  <style>
+    :root {
+      --bg: #faf8f4;
+      --surface: #ffffff;
+      --ink: #24211d;
+      --muted: #6b645c;
+      --border: #e5dfd5;
+      --accent: #2c5f4b;
+      --accent-hover: #214a3a;
+      --note-bg: #fff9db;
+      --note-border: #ebd47a;
+      --ok-bg: #edf7f1;
+      --ok-border: #b6dec5;
+      --err-bg: #fdf1f0;
+      --err-border: #eab7b2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+      line-height: 1.7;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 20px 16px 64px;
+    }
+    header {
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: 1.45rem;
+      margin: 0 0 6px;
+      letter-spacing: 0.02em;
+    }
+    .subtitle {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+    .privacy-bar {
+      margin: 14px 0 18px;
+      padding: 10px 14px;
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      border-radius: 10px;
+      font-size: 0.85rem;
+      color: #1f4d36;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .samples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .sample-btn {
+      background: #f3efe8;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.82rem;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .sample-btn:hover { background: #e9e2d6; }
+    label {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    textarea, input[type="text"], input[type="password"], select {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      background: #fff;
+      color: var(--ink);
+    }
+    textarea {
+      min-height: 220px;
+      resize: vertical;
+      line-height: 1.75;
+    }
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      margin-top: 14px;
+    }
+    @media (min-width: 600px) {
+      .grid { grid-template-columns: 1fr 1fr; }
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      font-size: 0.88rem;
+      font-weight: 400;
+      cursor: pointer;
+    }
+    .check-row input { width: auto; }
+    details {
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    summary {
+      cursor: pointer;
+      font-size: 0.86rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .byok-grid {
+      display: grid;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .primary-btn {
+      width: 100%;
+      margin-top: 16px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 13px 16px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .primary-btn:hover { background: var(--accent-hover); }
+    .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+    .note-card {
+      background: var(--note-bg);
+      border: 1px solid var(--note-border);
+      border-left: 5px solid #d4a72c;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .note-head {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #7a5a00;
+      margin-bottom: 6px;
+    }
+    .note-question {
+      font-size: 0.98rem;
+      font-weight: 600;
+      margin: 0 0 10px;
+    }
+    .note-sub {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--muted);
+      margin: 10px 0 4px;
+    }
+    .note-list {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 0.9rem;
+    }
+    .note-list li { margin-bottom: 4px; }
+    .status-box {
+      padding: 14px 16px;
+      border-radius: 10px;
+      font-size: 0.92rem;
+    }
+    .status-ok {
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+    }
+    .status-err {
+      background: var(--err-bg);
+      border: 1px solid var(--err-border);
+      color: #7d231d;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>ふせん編集室（試作版）</h1>
+      <p class="subtitle">1話貼るだけ。キャラの「温度差硬直」や「受け流しループ」を最大3枚の付箋メモでそっと知らせます。</p>
+    </header>
+
+    <div class="privacy-bar">
+      原稿はサーバに一切保存されません（メモリ上で処理し即時破棄）。AIの学習データにも使用されません。
+    </div>
+
+    <div class="card">
+      <div class="samples">
+        <button type="button" class="sample-btn" data-sample="tp_01">サンプル1: 親友の限界SOS放置</button>
+        <button type="button" class="sample-btn" data-sample="tn_02">サンプル2: 意図的悪役（誤検知なし）</button>
+        <button type="button" class="sample-btn" data-sample="tn_03">サンプル3: 限定プリンギャグ（誤検知なし）</button>
+      </div>
+
+      <label for="manuscript">本文（1話分・上限6,000字）</label>
+      <textarea id="manuscript" maxlength="6000" placeholder="なろう・カクヨム・Google Docs の下書きをそのまま貼り付けてください。"></textarea>
+      <div class="meta-row">
+        <span>※ 本文の自動書き換えは行いません</span>
+        <span id="charCount">0 / 6,000字</span>
+      </div>
+
+      <div class="grid">
+        <div>
+          <label for="relationship">登場人物の関係性</label>
+          <select id="relationship">
+            <option value="close">親友・恋人・家族・相棒・信頼ある先輩後輩</option>
+            <option value="acquaintance">同僚・クラスメイト・顔見知り</option>
+            <option value="distant">初対面・他人・事務的な関係</option>
+          </select>
+        </div>
+        <div>
+          <label for="mode">チェック方式</label>
+          <select id="mode">
+            <option value="demo">オフライン体験デモ（API不要）</option>
+            <option value="proxy">おためし無料モード（エッジプロキシ /api/check）</option>
+            <option value="byok">自分のAPIキーで使う（BYOK）</option>
+          </select>
+        </div>
+      </div>
+
+      <label class="check-row">
+        <input type="checkbox" id="intentionalColdness" />
+        <span>意図的な冷酷描写・サイコパス演出として書いている（温度差アラートを出さない）</span>
+      </label>
+
+      <details id="byokSection">
+        <summary>接続先・APIキー設定（おためしプロキシ / BYOK利用時）</summary>
+        <div class="byok-grid">
+          <div>
+            <label for="endpointUrl">プロキシURL</label>
+            <input type="text" id="endpointUrl" value="/api/check" />
+          </div>
+          <div>
+            <label for="apiKey">自分のAPIキー（BYOK時のみ・ブラウザ内のみ保持）</label>
+            <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off" />
+          </div>
+          <div>
+            <label for="baseUrl">OpenAI互換 Base URL（BYOK時任意）</label>
+            <input type="text" id="baseUrl" placeholder="https://api.openai.com/v1" />
+          </div>
+          <div>
+            <label for="modelName">モデル名（BYOK時任意）</label>
+            <input type="text" id="modelName" placeholder="gpt-4o-mini" />
+          </div>
+        </div>
+      </details>
+
+      <button type="button" id="runBtn" class="primary-btn">担当編集者にチェックしてもらう</button>
+    </div>
+
+    <div id="resultArea"></div>
+  </div>
+
+  <script>
+    const SAMPLES = {
+      tp_01: {
+        relationship: "close",
+        text: "「……もう限界なんだ。最近ずっと眠れなくて、このまま消えたいって思ってしまう」Bの声は掠れ、カップを持つ手が小刻みに震えていた。\n「なるほど。人それぞれペースがあるからね。無理しないのが一番だよ」Aは表情を変えずに言った。\n「いや、本当に壊れそうなんだ。誰にも言えなくて、お前にだけは――」Bの目から涙がこぼれた。\n「そうか。まあ、個人の問題だからね。ところで明日の集合時間だけど、九時でよかったかな」Aは淡々とスマホを見た。"
+      },
+      tn_02: {
+        relationship: "close",
+        text: "「助けてくれ、もう限界なんだ」Bが泣き崩れた。\n（ようやく心が折れたか。計画通りだ）Aは内心でほくそ笑みながら、「大変だね。でも自分で乗り越えるしかないよ」と優しい声で突き放した。\n「お前だけが頼りなんだ……！」\n（実に滑稽だ）Aは一切の罪悪感もなく、「人それぞれ事情があるからね」と微笑んだ。"
+      },
+      tn_03: {
+        relationship: "close",
+        text: "「もうだめだ……俺の人生、今日で終わった……」Bがテーブルに突っ伏した。\n「はいはい、また限定プリンが売り切れてたんだろ」Aは新聞をめくった。\n「お前にはこの絶望が分からないのか！」\n「分からないね。明日の朝また並べばいいだろ」"
+      }
+    };
+
+    const manuscriptEl = document.getElementById("manuscript");
+    const charCountEl = document.getElementById("charCount");
+    const relationshipEl = document.getElementById("relationship");
+    const modeEl = document.getElementById("mode");
+    const intentionalEl = document.getElementById("intentionalColdness");
+    const runBtn = document.getElementById("runBtn");
+    const resultArea = document.getElementById("resultArea");
+
+    function updateCount() {
+      charCountEl.textContent = `${manuscriptEl.value.length.toLocaleString()} / 6,000字`;
+    }
+    manuscriptEl.addEventListener("input", updateCount);
+
+    document.querySelectorAll(".sample-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const s = SAMPLES[btn.dataset.sample];
+        if (!s) return;
+        manuscriptEl.value = s.text;
+        relationshipEl.value = s.relationship;
+        intentionalEl.checked = false;
+        updateCount();
+      });
+    });
+
+    function clearResults() {
+      while (resultArea.firstChild) resultArea.removeChild(resultArea.firstChild);
+    }
+
+    function renderStatus(message, isError) {
+      clearResults();
+      const box = document.createElement("div");
+      box.className = `status-box ${isError ? "status-err" : "status-ok"}`;
+      box.textContent = message;
+      resultArea.appendChild(box);
+    }
+
+    function renderNotes(notes) {
+      clearResults();
+      if (!notes || notes.length === 0) {
+        renderStatus("大きな温度差や受け流しループは見つかりませんでした。この流れで自然です。", false);
+        return;
+      }
+      notes.forEach((n, idx) => {
+        const card = document.createElement("div");
+        card.className = "note-card";
+
+        const head = document.createElement("div");
+        head.className = "note-head";
+        const kindLabel = n.kind === "EmotionalGap" ? "温度差の確認" : "受け流し反復の確認";
+        head.textContent = `付箋 #${idx + 1}・${kindLabel}（会話ブロック ${n.turn_start}〜${n.turn_end}）`;
+        card.appendChild(head);
+
+        const q = document.createElement("p");
+        q.className = "note-question";
+        q.textContent = n.question;
+        card.appendChild(q);
+
+        const hLabel = document.createElement("div");
+        hLabel.className = "note-sub";
+        hLabel.textContent = "演出ヒント（行動・間の取り方）";
+        card.appendChild(hLabel);
+
+        const hList = document.createElement("ul");
+        hList.className = "note-list";
+        (n.direction_hints || []).forEach((hint) => {
+          const li = document.createElement("li");
+          li.textContent = hint;
+          hList.appendChild(li);
+        });
+        card.appendChild(hList);
+
+        const dLabel = document.createElement("div");
+        dLabel.className = "note-sub";
+        dLabel.textContent = "短いセリフ案（文体に合わせて調整してください）";
+        card.appendChild(dLabel);
+
+        const dList = document.createElement("ul");
+        dList.className = "note-list";
+        (n.dialogue_ideas || []).forEach((line) => {
+          const li = document.createElement("li");
+          li.textContent = line;
+          dList.appendChild(li);
+        });
+        card.appendChild(dList);
+
+        resultArea.appendChild(card);
+      });
+    }
+
+    function runOfflineDemo(text, relationship, intentionalColdness) {
+      if (intentionalColdness) return [];
+      const hasMalice = /計画通り|ほくそ笑|滑稽だ|罪悪感もなく/.test(text);
+      if (hasMalice) return [];
+      const isComedy = /プリン|売り切れ/.test(text);
+      if (isComedy) return [];
+      const hasSevereDistress = /消えたい|限界|過呼吸|亡くなった|涙|震え/.test(text);
+      const hasDeflection = /人それぞれ|個人の問題|非効率|関係ない|自分の問題|ところで/.test(text);
+      if (relationship === "close" && hasSevereDistress && hasDeflection) {
+        return [{
+          kind: "EmotionalGap",
+          turn_start: 1,
+          turn_end: 2,
+          question: "相手が深刻な限界サインを出していますが、2ターン続けて日常トーンで受け流しています。意図的な突き放しでしょうか？",
+          direction_hints: [
+            "返事の前に『言葉が詰まる』『カップを置く手が止まる』など、一瞬だけ普段のペースが崩れる間を入れる",
+            "一般論を言いかけて飲み込み、相手の表情や呼吸に意識を向けさせる"
+          ],
+          dialogue_ideas: [
+            "「……いや、ごめん。今の、聞き流せなかった」",
+            "「普段は踏み込まない主義だけど、今の顔を見て黙ってろってのは無理だ」"
+          ]
+        }];
+      }
+      return [];
+    }
+
+    runBtn.addEventListener("click", async () => {
+      const text = manuscriptEl.value.trim();
+      if (!text) {
+        renderStatus("まず本文を貼り付けてください。", true);
+        return;
+      }
+      const mode = modeEl.value;
+      if (mode === "demo") {
+        const notes = runOfflineDemo(text, relationshipEl.value, intentionalEl.checked);
+        renderNotes(notes);
+        return;
+      }
+
+      runBtn.disabled = true;
+      renderStatus("担当編集者が原稿を読んでいます……", false);
+      try {
+        const endpoint = document.getElementById("endpointUrl").value.trim() || "/api/check";
+        const headers = { "Content-Type": "application/json" };
+        if (mode === "byok") {
+          const key = document.getElementById("apiKey").value.trim();
+          if (!key) throw new Error("BYOKモードではAPIキーを入力してください。");
+          headers["X-User-Api-Key"] = key;
+          const base = document.getElementById("baseUrl").value.trim();
+          const model = document.getElementById("modelName").value.trim();
+          if (base) headers["X-User-Base-Url"] = base;
+          if (model) headers["X-User-Model"] = model;
+        }
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            text,
+            relationship: relationshipEl.value,
+            intentional_coldness: intentionalEl.checked
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+        renderNotes(data.notes);
+      } catch (err) {
+        renderStatus(`チェックに失敗しました: ${err.message}`, true);
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

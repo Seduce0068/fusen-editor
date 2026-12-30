@@ -1,0 +1,8 @@
+[package]
+name = "fusen-editor"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Public MVP harness for Japanese web-novel authors: Blind Extraction + Deterministic Hybrid Gate (editor sticky notes)"
+
+[dependencies]
