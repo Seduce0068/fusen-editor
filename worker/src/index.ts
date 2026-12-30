@@ -64,11 +64,11 @@ function corsHeaders(origin: string): Record<string, string> {
   };
 }
 
-function isDialogueLine(line: string): boolean {
+export function isDialogueLine(line: string): boolean {
   return line.includes("「") || line.includes("『") || line.startsWith("（");
 }
 
-function splitIntoTurns(text: string): TurnBlock[] {
+export function splitIntoTurns(text: string): TurnBlock[] {
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -198,7 +198,7 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   return JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
 }
 
-function parseAndValidateTurns(raw: string, expectedCount: number): TurnExtraction[] {
+export function parseAndValidateTurns(raw: string, expectedCount: number): TurnExtraction[] {
   const parsed = extractJsonObject(raw);
   if (!Array.isArray(parsed.turns) || parsed.turns.length !== expectedCount) {
     throw new Error(
@@ -241,7 +241,7 @@ function parseAndValidateTurns(raw: string, expectedCount: number): TurnExtracti
   });
 }
 
-function parseAndValidateHint(raw: string): DynamicHint {
+export function parseAndValidateHint(raw: string): DynamicHint {
   const parsed = extractJsonObject(raw);
   const question = typeof parsed.question === "string" ? parsed.question.trim() : "";
   if (!question) throw new Error("Missing or empty question");
@@ -265,7 +265,7 @@ function parseAndValidateHint(raw: string): DynamicHint {
   };
 }
 
-function evaluateHybridGate(
+export function evaluateHybridGate(
   relationship: Relationship,
   authorIntentionalColdness: boolean,
   turns: TurnExtraction[]
