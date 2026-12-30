@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
       - name: Run Rust unit tests, offline benchmark, and long-form smoke check
         run: |
           cargo test --locked || cargo test
@@ -24,4 +27,4 @@ jobs:
       - name: Check Worker TypeScript syntax
         run: |
           node --version
-          node --experimental-strip-types -e "import('./worker/src/index.ts').then(m => { if (typeof m.default?.fetch !== 'function') process.exit(1); })"
+          node -e "import('./worker/src/index.ts').then(m => { if (typeof m.default?.fetch !== 'function') process.exit(1); })"
