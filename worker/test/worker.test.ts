@@ -1,0 +1,331 @@
+import { describe, it, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import worker, {
+  isDialogueLine,
+  splitIntoTurns,
+  parseAndValidateTurns,
+  parseAndValidateHint,
+  evaluateHybridGate,
+  type Env,
+} from "../src/index.ts";
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+describe("isDialogueLine", () => {
+  it("detects Japanese dialogue and inner monologue lines", () => {
+    assert.equal(isDialogueLine("「大丈夫だよ」"), true);
+    assert.equal(isDialogueLine("『了解した』と彼女は言った"), true);
+    assert.equal(isDialogueLine("（まだ言うべきではない）"), true);
+    assert.equal(isDialogueLine("雨が窓を叩いていた。"), false);
+  });
+});
+
+describe("splitIntoTurns", () => {
+  it("returns empty array for blank input", () => {
+    assert.deepEqual(splitIntoTurns("  \n\r\n  "), []);
+  });
+
+  it("chunks narration-only input by MAX_TURN_CHARS (600)", () => {
+    const longPara = "あ".repeat(350);
+    const turns = splitIntoTurns(`${longPara}\n${longPara}`);
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0].turn_index, 1);
+    assert.equal(turns[1].turn_index, 2);
+  });
+
+  it("groups up to 2 dialogue lines per turn and merges trailing narration", () => {
+    const text = [
+      "静かな部屋だった。",
+      "「今日は無理だ」",
+      "「そうか、仕方ないな」",
+      "「もう限界なんだ」",
+      "「まあ、気楽に行こうぜ」",
+      "時計の針だけが響いた。",
+    ].join("\n");
+    const turns = splitIntoTurns(text);
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0].turn_index, 1);
+    assert.match(turns[0].text, /静かな部屋/);
+    assert.equal(turns[1].turn_index, 2);
+    assert.match(turns[1].text, /時計の針/);
+  });
+});
+
+describe("parseAndValidateTurns", () => {
+  it("extracts JSON from markdown fences and accepts 'turn' fallback key", () => {
+    const raw =
+      '```json\n{"turns":[{"turn":1,"distress_severity":4,"distress_signals":["震える"],"response_cost":"LowCostDeflection","deflection_pattern":"一般論への逃げ","intentional_coldness_cues":false,"excerpt":"..."}]}\n```';
+    const turns = parseAndValidateTurns(raw, 1);
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0].turn_index, 1);
+    assert.equal(turns[0].distress_severity, 4);
+    assert.deepEqual(turns[0].distress_signals, ["震える"]);
+    assert.equal(turns[0].deflection_pattern, "一般論への逃げ");
+  });
+
+  it("throws on cardinality mismatch, index mismatch, invalid severity, and invalid cost", () => {
+    assert.throws(() => parseAndValidateTurns('{"turns":[]}', 1), /cardinality mismatch/i);
+    assert.throws(
+      () =>
+        parseAndValidateTurns(
+          '{"turns":[{"turn_index":2,"distress_severity":3,"response_cost":"MediumAck"}]}',
+          1
+        ),
+      /index mismatch/i
+    );
+    assert.throws(
+      () =>
+        parseAndValidateTurns(
+          '{"turns":[{"turn_index":1,"distress_severity":6,"response_cost":"MediumAck"}]}',
+          1
+        ),
+      /Invalid severity/i
+    );
+    assert.throws(
+      () =>
+        parseAndValidateTurns(
+          '{"turns":[{"turn_index":1,"distress_severity":3,"response_cost":"Unknown"}]}',
+          1
+        ),
+      /Invalid response_cost/i
+    );
+  });
+});
+
+describe("parseAndValidateHint", () => {
+  it("validates fields, trims whitespace, and caps lists at 2 items", () => {
+    const raw = JSON.stringify({
+      question: "  意図的な演出でしょうか？  ",
+      direction_hints: ["ヒント1", "  ", "ヒント2", "ヒント3"],
+      dialogue_ideas: ["「案1」", "「案2」", "「案3」"],
+    });
+    const hint = parseAndValidateHint(raw);
+    assert.equal(hint.question, "意図的な演出でしょうか？");
+    assert.deepEqual(hint.direction_hints, ["ヒント1", "ヒント2"]);
+    assert.deepEqual(hint.dialogue_ideas, ["「案1」", "「案2」"]);
+  });
+
+  it("rejects empty question or empty hint arrays", () => {
+    assert.throws(
+      () => parseAndValidateHint('{"question":" ","direction_hints":["a"],"dialogue_ideas":["b"]}'),
+      /question/i
+    );
+    assert.throws(
+      () => parseAndValidateHint('{"question":"ok?","direction_hints":[],"dialogue_ideas":["b"]}'),
+      /direction_hints/i
+    );
+  });
+});
+
+describe("evaluateHybridGate", () => {
+  const highDeflect = (idx: number, cues = false) => ({
+    turn_index: idx,
+    distress_severity: 4,
+    distress_signals: [`サイン${idx}`],
+    response_cost: "LowCostDeflection" as const,
+    deflection_pattern: "一般論への逃げ",
+    intentional_coldness_cues: cues,
+    excerpt: `excerpt-${idx}`,
+  });
+
+  it("triggers EmotionalGap for close relationships on 2+ consecutive severe deflections", () => {
+    const notes = evaluateHybridGate("close", false, [highDeflect(1), highDeflect(2)]);
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].kind, "EmotionalGap");
+    assert.equal(notes[0].turn_start, 1);
+    assert.equal(notes[0].turn_end, 2);
+  });
+
+  it("suppresses EmotionalGap for distant relationships and intentional coldness", () => {
+    assert.deepEqual(evaluateHybridGate("distant", false, [highDeflect(1), highDeflect(2)]), []);
+    assert.deepEqual(evaluateHybridGate("close", true, [highDeflect(1), highDeflect(2)]), []);
+    assert.deepEqual(
+      evaluateHybridGate("close", false, [highDeflect(1, true), highDeflect(2, true)]),
+      []
+    );
+  });
+
+  it("triggers DeflectionLoop for 3+ non-covered deflection turns", () => {
+    const turns = [
+      { ...highDeflect(1), distress_severity: 3 },
+      {
+        turn_index: 2,
+        distress_severity: 2,
+        distress_signals: [],
+        response_cost: "MediumAck" as const,
+        deflection_pattern: null,
+        intentional_coldness_cues: false,
+        excerpt: "mid",
+      },
+      { ...highDeflect(3), distress_severity: 3 },
+      { ...highDeflect(4), distress_severity: 3 },
+    ];
+    const notes = evaluateHybridGate("acquaintance", false, turns);
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].kind, "DeflectionLoop");
+    assert.equal(notes[0].turn_start, 1);
+    assert.equal(notes[0].turn_end, 4);
+  });
+});
+
+describe("worker.fetch", () => {
+  const baseEnv: Env = {
+    LLM_API_KEY: "test-key",
+    LLM_BASE_URL: "https://mock.llm.invalid/v1",
+    LLM_MODEL: "mock-model",
+    DYNAMIC_HINTS: "false",
+    FREE_DAILY_LIMIT: "2",
+    MAX_CHARS: "6000",
+  };
+
+  it("handles OPTIONS preflight and rejects non-POST methods", async () => {
+    const optRes = await worker.fetch(
+      new Request("https://worker.invalid/", { method: "OPTIONS" }),
+      baseEnv
+    );
+    assert.equal(optRes.status, 204);
+    assert.equal(optRes.headers.get("Access-Control-Allow-Origin"), "*");
+
+    const getRes = await worker.fetch(
+      new Request("https://worker.invalid/", { method: "GET" }),
+      baseEnv
+    );
+    assert.equal(getRes.status, 405);
+  });
+
+  it("returns 503 without API key and 400 for empty or over-limit text", async () => {
+    const noKeyRes = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "hello" }),
+      }),
+      {}
+    );
+    assert.equal(noKeyRes.status, 503);
+
+    const emptyRes = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "   " }),
+      }),
+      baseEnv
+    );
+    assert.equal(emptyRes.status, 400);
+
+    const longRes = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "あ".repeat(101) }),
+      }),
+      { ...baseEnv, MAX_CHARS: "100" }
+    );
+    assert.equal(longRes.status, 400);
+  });
+
+  it("fails closed with 403 when TURNSTILE_SECRET_KEY is set without token", async () => {
+    const res = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.1" },
+        body: JSON.stringify({ text: "「テスト」" }),
+      }),
+      { ...baseEnv, TURNSTILE_SECRET_KEY: "dummy-secret" }
+    );
+    assert.equal(res.status, 403);
+  });
+
+  it("enforces RATE_LIMIT_KV quota with 429", async () => {
+    const store = new Map<string, string>();
+    const kv = {
+      async get(key: string) {
+        return store.get(key) ?? null;
+      },
+      async put(key: string, value: string) {
+        store.set(key, value);
+      },
+    };
+    const today = new Date().toISOString().slice(0, 10);
+    store.set(`rl:${today}:203.0.113.7`, "2");
+
+    const res = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.7" },
+        body: JSON.stringify({ text: "「テスト」" }),
+      }),
+      { ...baseEnv, RATE_LIMIT_KV: kv }
+    );
+    assert.equal(res.status, 429);
+  });
+
+  it("returns template sticky notes on mocked LLM response", async () => {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  turns: [
+                    {
+                      turn_index: 1,
+                      distress_severity: 4,
+                      distress_signals: ["震えていた"],
+                      response_cost: "LowCostDeflection",
+                      deflection_pattern: "一般論への逃げ",
+                      intentional_coldness_cues: false,
+                      excerpt: "T1",
+                    },
+                    {
+                      turn_index: 2,
+                      distress_severity: 4,
+                      distress_signals: ["涙が落ちた"],
+                      response_cost: "LowCostDeflection",
+                      deflection_pattern: "一般論への逃げ",
+                      intentional_coldness_cues: false,
+                      excerpt: "T2",
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )) as typeof fetch;
+
+    const text = "「もうだめだ」\n「まあ寝れば治るよ」\n「手が震えてるんだ」\n「気にしすぎだって」";
+    const res = await worker.fetch(
+      new Request("https://worker.invalid/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "192.0.2.10",
+        },
+        body: JSON.stringify({ text, relationship: "close", intentional_coldness: false }),
+      }),
+      baseEnv
+    );
+    assert.equal(res.status, 200);
+    const data = (await res.json()) as {
+      turn_count: number;
+      hint_source: string;
+      privacy: string;
+      notes: Array<{ kind: string; turn_start: number; turn_end: number }>;
+    };
+    assert.equal(data.turn_count, 2);
+    assert.equal(data.hint_source, "template");
+    assert.equal(data.privacy, "manuscript_discarded_in_memory");
+    assert.equal(data.notes.length, 1);
+    assert.equal(data.notes[0].kind, "EmotionalGap");
+    assert.equal(data.notes[0].turn_start, 1);
+    assert.equal(data.notes[0].turn_end, 2);
+  });
+});
