@@ -171,3 +171,45 @@ fn gate_caps_output_at_max_alerts_per_episode() {
     let notes = evaluate_episode(Relationship::Close, false, &turns, &cfg);
     assert_eq!(notes.len(), cfg.max_alerts_per_episode);
 }
+
+#[test]
+fn turn_validator_rejects_out_of_range_severity_and_invalid_cost() {
+    let sev_zero = parse_json_from_llm(
+        r#"{"turns":[{"turn_index":1,"distress_severity":0,"response_cost":"LowCostDeflection","intentional_coldness_cues":false}]}"#,
+    )
+    .unwrap();
+    assert!(parse_and_validate_turns(&sev_zero, 1).is_err());
+
+    let sev_six = parse_json_from_llm(
+        r#"{"turns":[{"turn_index":1,"distress_severity":6,"response_cost":"LowCostDeflection","intentional_coldness_cues":false}]}"#,
+    )
+    .unwrap();
+    assert!(parse_and_validate_turns(&sev_six, 1).is_err());
+
+    let bad_cost = parse_json_from_llm(
+        r#"{"turns":[{"turn_index":1,"distress_severity":3,"response_cost":"UnknownCost","intentional_coldness_cues":false}]}"#,
+    )
+    .unwrap();
+    assert!(parse_and_validate_turns(&bad_cost, 1).is_err());
+
+    let wrong_order = parse_json_from_llm(
+        r#"{"turns":[{"turn_index":2,"distress_severity":3,"response_cost":"MediumAck","intentional_coldness_cues":false}]}"#,
+    )
+    .unwrap();
+    assert!(parse_and_validate_turns(&wrong_order, 1).is_err());
+}
+
+#[test]
+fn turn_validator_filters_sentinel_deflection_patterns_and_decodes_unicode() {
+    let obj = parse_json_from_llm(
+        r#"{"turns":[
+            {"turn":1,"distress_severity":4,"distress_signals":["\u300c\u52a9\u3051\u3066\u300d"],"response_cost":"LowCostDeflection","deflection_pattern":"null","intentional_coldness_cues":false},
+            {"turn":2,"distress_severity":4,"distress_signals":[],"response_cost":"LowCostDeflection","deflection_pattern":"none","intentional_coldness_cues":false}
+        ]}"#,
+    )
+    .unwrap();
+    let turns = parse_and_validate_turns(&obj, 2).unwrap();
+    assert_eq!(turns[0].distress_signals, vec!["「助けて」".to_string()]);
+    assert_eq!(turns[0].deflection_pattern, None);
+    assert_eq!(turns[1].deflection_pattern, None);
+}
