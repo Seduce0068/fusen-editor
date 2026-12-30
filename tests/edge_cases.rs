@@ -213,3 +213,68 @@ fn turn_validator_filters_sentinel_deflection_patterns_and_decodes_unicode() {
     assert_eq!(turns[0].deflection_pattern, None);
     assert_eq!(turns[1].deflection_pattern, None);
 }
+
+#[test]
+fn gate_suppresses_deflection_loop_when_covered_by_emotional_gap() {
+    let turns = vec![
+        TurnExtraction {
+            turn_index: 1,
+            distress_severity: 4,
+            distress_signals: vec!["限界だ".to_string()],
+            response_cost: ResponseCost::LowCostDeflection,
+            deflection_pattern: Some("一般論".to_string()),
+            intentional_coldness_cues: false,
+            excerpt: "t1".to_string(),
+        },
+        TurnExtraction {
+            turn_index: 2,
+            distress_severity: 4,
+            distress_signals: vec!["壊れそう".to_string()],
+            response_cost: ResponseCost::LowCostDeflection,
+            deflection_pattern: Some("一般論".to_string()),
+            intentional_coldness_cues: false,
+            excerpt: "t2".to_string(),
+        },
+        TurnExtraction {
+            turn_index: 3,
+            distress_severity: 5,
+            distress_signals: vec!["助けて".to_string()],
+            response_cost: ResponseCost::LowCostDeflection,
+            deflection_pattern: Some("一般論".to_string()),
+            intentional_coldness_cues: false,
+            excerpt: "t3".to_string(),
+        },
+    ];
+    let alerts = evaluate_episode(Relationship::Close, false, &turns, &GateConfig::default());
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].kind, AlertKind::EmotionalGap);
+    assert_eq!(alerts[0].turn_start, 1);
+    assert_eq!(alerts[0].turn_end, 3);
+}
+
+#[test]
+fn gate_uses_fallback_signal_text_when_distress_signals_empty() {
+    let turns = vec![
+        TurnExtraction {
+            turn_index: 1,
+            distress_severity: 4,
+            distress_signals: vec![],
+            response_cost: ResponseCost::LowCostDeflection,
+            deflection_pattern: None,
+            intentional_coldness_cues: false,
+            excerpt: "t1".to_string(),
+        },
+        TurnExtraction {
+            turn_index: 2,
+            distress_severity: 4,
+            distress_signals: vec![],
+            response_cost: ResponseCost::LowCostDeflection,
+            deflection_pattern: None,
+            intentional_coldness_cues: false,
+            excerpt: "t2".to_string(),
+        },
+    ];
+    let alerts = evaluate_episode(Relationship::Close, false, &turns, &GateConfig::default());
+    assert_eq!(alerts.len(), 1);
+    assert!(alerts[0].question.contains("深刻な限界サイン"));
+}
