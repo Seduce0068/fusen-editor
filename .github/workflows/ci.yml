@@ -14,10 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Run Rust unit tests and offline benchmark
+      - name: Run Rust unit tests, offline benchmark, and long-form smoke check
         run: |
           cargo test --locked || cargo test
           cargo run
+          cargo run -- bench-long
+      - name: Run extension node:test suite
+        run: node --test extension/test/validate.test.mjs
       - name: Check Worker TypeScript syntax
         run: |
           node --version
