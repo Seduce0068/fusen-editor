@@ -17,8 +17,10 @@
       --note-border: #ebd47a;
       --ok-bg: #edf7f1;
       --ok-border: #b6dec5;
+      --warn-ink: #8a5a00;
       --err-bg: #fdf1f0;
       --err-border: #eab7b2;
+      --err-ink: #7d231d;
     }
     * { box-sizing: border-box; }
     body {
@@ -72,12 +74,16 @@
       background: #f3efe8;
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 5px 12px;
+      padding: 6px 12px;
       font-size: 0.82rem;
       color: var(--ink);
       cursor: pointer;
     }
     .sample-btn:hover { background: #e9e2d6; }
+    .sample-btn.clear-btn {
+      background: transparent;
+      color: var(--muted);
+    }
     label {
       display: block;
       font-size: 0.88rem;
@@ -103,9 +109,18 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       margin-top: 6px;
       font-size: 0.82rem;
       color: var(--muted);
+    }
+    .char-warn {
+      color: var(--warn-ink);
+      font-weight: 700;
+    }
+    .char-limit {
+      color: var(--err-ink);
+      font-weight: 700;
     }
     .grid {
       display: grid;
@@ -142,6 +157,11 @@
       gap: 10px;
       margin-top: 10px;
     }
+    .field-note {
+      margin: 4px 0 0;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
     .primary-btn {
       width: 100%;
       margin-top: 16px;
@@ -156,6 +176,35 @@
     }
     .primary-btn:hover { background: var(--accent-hover); }
     .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+    .result-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: #f3efe8;
+      color: var(--ink);
+    }
+    .badge-dynamic {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: #1f4d36;
+    }
+    .badge-mixed {
+      background: #fff6dc;
+      border-color: #e6cd7a;
+      color: var(--warn-ink);
+    }
     .note-card {
       background: var(--note-bg);
       border: 1px solid var(--note-border);
@@ -199,7 +248,13 @@
     .status-err {
       background: var(--err-bg);
       border: 1px solid var(--err-border);
-      color: #7d231d;
+      color: var(--err-ink);
+    }
+    .status-tip {
+      display: block;
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
     }
   </style>
 </head>
@@ -217,8 +272,10 @@
     <div class="card">
       <div class="samples">
         <button type="button" class="sample-btn" data-sample="tp_01">サンプル1: 親友の限界SOS放置</button>
-        <button type="button" class="sample-btn" data-sample="tn_02">サンプル2: 意図的悪役（誤検知なし）</button>
-        <button type="button" class="sample-btn" data-sample="tn_03">サンプル3: 限定プリンギャグ（誤検知なし）</button>
+        <button type="button" class="sample-btn" data-sample="tp_04">サンプル2: 受け流しループ（長め会話）</button>
+        <button type="button" class="sample-btn" data-sample="tn_02">サンプル3: 意図的悪役（誤検知なし）</button>
+        <button type="button" class="sample-btn" data-sample="tn_03">サンプル4: 限定プリンギャグ（誤検知なし）</button>
+        <button type="button" class="sample-btn clear-btn" id="clearBtn">本文をクリア</button>
       </div>
 
       <label for="manuscript">本文（1話分・上限6,000字）</label>
@@ -246,6 +303,7 @@
           </select>
         </div>
       </div>
+      <p class="field-note" id="modeHint">APIキーや通信なしでブラウザ内の体験ルールを確認できます。</p>
 
       <label class="check-row">
         <input type="checkbox" id="intentionalColdness" />
@@ -253,7 +311,7 @@
       </label>
 
       <details id="byokSection">
-        <summary>接続先・APIキー設定（おためしプロキシ / BYOK利用時）</summary>
+        <summary>接続先・APIキー・Turnstile設定（プロキシ / BYOK利用時）</summary>
         <div class="byok-grid">
           <div>
             <label for="endpointUrl">プロキシURL</label>
@@ -271,6 +329,11 @@
             <label for="modelName">モデル名（BYOK時任意）</label>
             <input type="text" id="modelName" placeholder="gpt-4o-mini" />
           </div>
+          <div>
+            <label for="turnstileToken">Turnstileトークン（有効化された環境のみ任意）</label>
+            <input type="text" id="turnstileToken" placeholder="ウィジェット設置時は自動取得されます" autocomplete="off" />
+            <p class="field-note">既定では外部CDNを読み込まないため、Turnstile未設定の環境では空欄のまま利用できます。</p>
+          </div>
         </div>
       </details>
 
@@ -281,10 +344,15 @@
   </div>
 
   <script>
+    const MAX_CHARS = 6000;
     const SAMPLES = {
       tp_01: {
         relationship: "close",
         text: "「……もう限界なんだ。最近ずっと眠れなくて、このまま消えたいって思ってしまう」Bの声は掠れ、カップを持つ手が小刻みに震えていた。\n「なるほど。人それぞれペースがあるからね。無理しないのが一番だよ」Aは表情を変えずに言った。\n「いや、本当に壊れそうなんだ。誰にも言えなくて、お前にだけは――」Bの目から涙がこぼれた。\n「そうか。まあ、個人の問題だからね。ところで明日の集合時間だけど、九時でよかったかな」Aは淡々とスマホを見た。"
+      },
+      tp_04: {
+        relationship: "close",
+        text: "「最近、ずっと眠れないんだ。仕事に行こうとすると吐き気がして、玄関で動けなくなる」Bはマグカップを両手で包み込み、視線を落とした。\n「まあ、誰にでもあることだからね。あまり気にしない方がいいよ」Aは淡々と答えた。\n「でも、このままじゃ本当にダメになりそうで、誰かに聞いてほしくて……」Bの声が小さく震えた。\n「そうか。人それぞれペースがあるし、時間が解決するよ」Aはノートから目を上げなかった。\n「……そっか。お前に話したら少しは楽になるかと思ったんだけどな」Bは力なく笑い、窓の外を見た。\n「気にしすぎだって。明日の朝には忘れてるさ」Aは同じ調子でページをめくった。"
       },
       tn_02: {
         relationship: "close",
@@ -296,20 +364,79 @@
       }
     };
 
+    const MODE_HINTS = {
+      demo: "APIキーや通信なしでブラウザ内の体験ルールを確認できます。",
+      proxy: "Cloudflare Worker プロキシ経由で解析します（1日の無料枠あり・原稿は保存されません）。",
+      byok: "自分のAPIキーを使って直接解析します。キーはこのタブ内のみで使用され保存されません。"
+    };
+
+    const HINT_SOURCE_META = {
+      dynamic: { label: "付箋: 動的生成（文体同期）", cls: "badge badge-dynamic" },
+      mixed: { label: "付箋: 一部テンプレート併用", cls: "badge badge-mixed" },
+      template: { label: "付箋: 標準テンプレート", cls: "badge" }
+    };
+
     const manuscriptEl = document.getElementById("manuscript");
     const charCountEl = document.getElementById("charCount");
     const relationshipEl = document.getElementById("relationship");
     const modeEl = document.getElementById("mode");
+    const modeHintEl = document.getElementById("modeHint");
+    const byokSectionEl = document.getElementById("byokSection");
     const intentionalEl = document.getElementById("intentionalColdness");
+    const clearBtn = document.getElementById("clearBtn");
     const runBtn = document.getElementById("runBtn");
     const resultArea = document.getElementById("resultArea");
 
     function updateCount() {
-      charCountEl.textContent = `${manuscriptEl.value.length.toLocaleString()} / 6,000字`;
+      const len = manuscriptEl.value.length;
+      charCountEl.textContent = `${len.toLocaleString()} / 6,000字`;
+      charCountEl.className = "";
+      if (len >= MAX_CHARS) {
+        charCountEl.className = "char-limit";
+      } else if (len >= 5000) {
+        charCountEl.className = "char-warn";
+      }
     }
-    manuscriptEl.addEventListener("input", updateCount);
 
-    document.querySelectorAll(".sample-btn").forEach((btn) => {
+    function updateModeHint() {
+      const mode = modeEl.value;
+      modeHintEl.textContent = MODE_HINTS[mode] || "";
+      if (mode === "byok") {
+        byokSectionEl.open = true;
+      }
+    }
+
+    function hydrateFromHash() {
+      // Phase 2 browser extension handoff via URL fragment only (never query string) so draft text stays out of server logs
+      const hash = window.location.hash || "";
+      if (!hash.startsWith("#text=")) return;
+      try {
+        const decoded = decodeURIComponent(hash.slice(6)).slice(0, MAX_CHARS);
+        if (decoded.trim()) {
+          manuscriptEl.value = decoded;
+          updateCount();
+        }
+      } catch (_err) {
+        // Ignore malformed fragment silently
+      } finally {
+        if (window.history && typeof window.history.replaceState === "function") {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        }
+      }
+    }
+
+    manuscriptEl.addEventListener("input", updateCount);
+    modeEl.addEventListener("change", updateModeHint);
+
+    clearBtn.addEventListener("click", () => {
+      manuscriptEl.value = "";
+      intentionalEl.checked = false;
+      updateCount();
+      clearResults();
+      manuscriptEl.focus();
+    });
+
+    document.querySelectorAll(".sample-btn[data-sample]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const s = SAMPLES[btn.dataset.sample];
         if (!s) return;
@@ -324,20 +451,46 @@
       while (resultArea.firstChild) resultArea.removeChild(resultArea.firstChild);
     }
 
-    function renderStatus(message, isError) {
+    function renderStatus(message, isError, tip) {
       clearResults();
       const box = document.createElement("div");
       box.className = `status-box ${isError ? "status-err" : "status-ok"}`;
       box.textContent = message;
+      if (tip) {
+        const tipEl = document.createElement("span");
+        tipEl.className = "status-tip";
+        tipEl.textContent = tip;
+        box.appendChild(tipEl);
+      }
       resultArea.appendChild(box);
     }
 
-    function renderNotes(notes) {
+    function renderNotes(notes, meta) {
       clearResults();
       if (!notes || notes.length === 0) {
-        renderStatus("大きな温度差や受け流しループは見つかりませんでした。この流れで自然です。", false);
+        const info = meta && meta.turnCount
+          ? `（確認ブロック数: ${meta.turnCount}）`
+          : "";
+        renderStatus(`大きな温度差や受け流しループは見つかりませんでした。この流れで自然です。${info}`, false);
         return;
       }
+
+      if (meta && (meta.hintSource || meta.turnCount)) {
+        const bar = document.createElement("div");
+        bar.className = "result-meta";
+        const srcMeta = HINT_SOURCE_META[meta.hintSource] || HINT_SOURCE_META.template;
+        const badge = document.createElement("span");
+        badge.className = srcMeta.cls;
+        badge.textContent = srcMeta.label;
+        bar.appendChild(badge);
+        if (meta.turnCount) {
+          const countEl = document.createElement("span");
+          countEl.textContent = `${meta.turnCount} ブロックを確認・付箋 ${notes.length} 枚`;
+          bar.appendChild(countEl);
+        }
+        resultArea.appendChild(bar);
+      }
+
       notes.forEach((n, idx) => {
         const card = document.createElement("div");
         card.className = "note-card";
@@ -391,9 +544,28 @@
       if (hasMalice) return [];
       const isComedy = /プリン|売り切れ/.test(text);
       if (isComedy) return [];
+
       const hasSevereDistress = /消えたい|限界|過呼吸|亡くなった|涙|震え/.test(text);
-      const hasDeflection = /人それぞれ|個人の問題|非効率|関係ない|自分の問題|ところで/.test(text);
-      if (relationship === "close" && hasSevereDistress && hasDeflection) {
+      const deflectionHits = text.match(/人それぞれ|個人の問題|非効率|関係ない|自分の問題|ところで|誰にでもある|気にしすぎ|時間が解決/g) || [];
+
+      if (deflectionHits.length >= 3 && hasSevereDistress) {
+        return [{
+          kind: "DeflectionLoop",
+          turn_start: 1,
+          turn_end: 3,
+          question: `同じような受け流し表現が${deflectionHits.length}回続いています。キャラの癖として強調する意図でしょうか？`,
+          direction_hints: [
+            "2回目以降の受け流しをセリフではなく『視線を逸らす』『手が止まる』など行動描写に変える",
+            "相手側から『またそうやって流すんだね』とツッコミを入れさせ、停滞を割る"
+          ],
+          dialogue_ideas: [
+            "「……同じことしか言えない俺も、大概だな」",
+            "「待って。今のは流すところじゃなかった」"
+          ]
+        }];
+      }
+
+      if (relationship === "close" && hasSevereDistress && deflectionHits.length > 0) {
         return [{
           kind: "EmotionalGap",
           turn_start: 1,
@@ -412,16 +584,42 @@
       return [];
     }
 
+    function resolveTurnstileToken() {
+      const manual = document.getElementById("turnstileToken").value.trim();
+      if (manual) return manual;
+      const widgetField = document.querySelector('[name="cf-turnstile-response"]');
+      if (widgetField && widgetField.value && widgetField.value.trim()) {
+        return widgetField.value.trim();
+      }
+      if (typeof window.__FUSEN_TURNSTILE_TOKEN__ === "string" && window.__FUSEN_TURNSTILE_TOKEN__.trim()) {
+        return window.__FUSEN_TURNSTILE_TOKEN__.trim();
+      }
+      return "";
+    }
+
+    function errorTipForStatus(status) {
+      if (status === 403) return "bot対策（Turnstile）トークンが不足・期限切れの可能性があります。ページを再読み込みしてお試しください。";
+      if (status === 429) return "本日の無料枠を超過しました。自分のAPIキー（BYOK）またはオフライン体験デモへ切り替えて確認できます。";
+      if (status === 502) return "上流AIの応答形式が一時的に揺れた可能性があります。もう一度お試しください。";
+      if (status === 503) return "エッジプロキシにAPIキーが未設定です。BYOKまたはオフライン体験デモをご利用ください。";
+      return "";
+    }
+
     runBtn.addEventListener("click", async () => {
       const text = manuscriptEl.value.trim();
       if (!text) {
         renderStatus("まず本文を貼り付けてください。", true);
         return;
       }
+      if (text.length > MAX_CHARS) {
+        renderStatus(`本文は6,000字以内で入力してください（現在 ${text.length.toLocaleString()}字）。`, true);
+        return;
+      }
+
       const mode = modeEl.value;
       if (mode === "demo") {
         const notes = runOfflineDemo(text, relationshipEl.value, intentionalEl.checked);
-        renderNotes(notes);
+        renderNotes(notes, { hintSource: "template" });
         return;
       }
 
@@ -430,6 +628,12 @@
       try {
         const endpoint = document.getElementById("endpointUrl").value.trim() || "/api/check";
         const headers = { "Content-Type": "application/json" };
+        const payload = {
+          text,
+          relationship: relationshipEl.value,
+          intentional_coldness: intentionalEl.checked
+        };
+
         if (mode === "byok") {
           const key = document.getElementById("apiKey").value.trim();
           if (!key) throw new Error("BYOKモードではAPIキーを入力してください。");
@@ -438,25 +642,44 @@
           const model = document.getElementById("modelName").value.trim();
           if (base) headers["X-User-Base-Url"] = base;
           if (model) headers["X-User-Model"] = model;
+        } else {
+          const turnstileToken = resolveTurnstileToken();
+          if (turnstileToken) {
+            headers["CF-Turnstile-Response"] = turnstileToken;
+            payload.turnstile_token = turnstileToken;
+          }
         }
+
         const resp = await fetch(endpoint, {
           method: "POST",
           headers,
-          body: JSON.stringify({
-            text,
-            relationship: relationshipEl.value,
-            intentional_coldness: intentionalEl.checked
-          })
+          body: JSON.stringify(payload)
         });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-        renderNotes(data.notes);
+        let data = null;
+        try {
+          data = await resp.json();
+        } catch (_parseErr) {
+          data = {};
+        }
+        if (!resp.ok) {
+          const err = new Error(data.error || `HTTP ${resp.status}`);
+          err.tip = errorTipForStatus(resp.status);
+          throw err;
+        }
+        renderNotes(data.notes, {
+          hintSource: data.hint_source || "template",
+          turnCount: data.turn_count || 0
+        });
       } catch (err) {
-        renderStatus(`チェックに失敗しました: ${err.message}`, true);
+        renderStatus(`チェックに失敗しました: ${err.message}`, true, err.tip || "");
       } finally {
         runBtn.disabled = false;
       }
     });
+
+    hydrateFromHash();
+    updateCount();
+    updateModeHint();
   </script>
 </body>
 </html>
