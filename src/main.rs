@@ -145,6 +145,43 @@ fn run_eval_batch_stdin() {
     );
 }
 
+
+fn build_long_smoke_manuscript(target_min_chars: usize) -> String {
+    let scene = "「……最近ずっと眠れなくて、このまま消えたいって思うことがある」Bの声は掠れ、マグカップを持つ手が震えていた。\n\
+雨粒が窓ガラスをゆっくりと伝い落ち、部屋には時計の秒針だけが規則正しく響いている。\n\
+「なるほど。まあ、人それぞれペースがあるからね。無理しないのが一番だよ」Aは表情を変えずにノートへ視線を落とした。\n\
+「いや、本当に壊れそうなんだ。誰にも言えなくて、お前にだけは聞いてほしくて――」Bの目から涙がこぼれた。\n\
+「そうか。でも結局は個人の問題だからね。ところで明日の集合時間、九時でよかったかな」Aは淡々とスマホを確認した。\n";
+    let mut out = String::new();
+    while out.chars().count() < target_min_chars {
+        out.push_str(scene);
+        out.push('\n');
+    }
+    out
+}
+
+fn run_bench_long() {
+    let manuscript = build_long_smoke_manuscript(3800);
+    let char_count = manuscript.chars().count();
+    let start = std::time::Instant::now();
+    let blocks = split_into_turns(&manuscript);
+    let prompt = build_blind_extractor_prompt(&blocks);
+    let elapsed_us = start.elapsed().as_micros();
+
+    let contiguous = blocks.iter().enumerate().all(|(i, b)| b.turn_index == i + 1);
+    println!(
+        "bench-long: chars={} | turns={} | prompt_chars={} | contiguous={} | elapsed_us={}",
+        char_count,
+        blocks.len(),
+        prompt.chars().count(),
+        contiguous,
+        elapsed_us
+    );
+    assert!(char_count >= 3000 && char_count <= 6000, "unexpected char count: {char_count}");
+    assert!(contiguous, "turn indices must be contiguous 1..=N");
+    assert!(!blocks.is_empty(), "must produce non-empty turn blocks");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -155,6 +192,7 @@ fn main() {
             println!("{}", build_blind_extractor_prompt(&blocks));
         }
         Some("eval-batch") => run_eval_batch_stdin(),
+        Some("bench-long") => run_bench_long(),
         _ => run_offline(),
     }
 }
@@ -271,5 +309,20 @@ mod dynamic_hint_tests {
         let val = parse_json_from_llm(raw).unwrap();
         let err = parse_and_validate_hint(&val).unwrap_err();
         assert!(err.contains("dialogue_ideas"));
+    }
+}
+
+#[cfg(test)]
+mod bench_tests {
+    use super::*;
+
+    #[test]
+    fn bench_long_stays_within_limits_and_is_contiguous() {
+        let manuscript = build_long_smoke_manuscript(3500);
+        let chars = manuscript.chars().count();
+        assert!((3500..=6000).contains(&chars), "chars={chars}");
+        let blocks = split_into_turns(&manuscript);
+        assert!(blocks.len() >= 10);
+        assert!(blocks.iter().enumerate().all(|(i, b)| b.turn_index == i + 1));
     }
 }
