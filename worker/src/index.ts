@@ -34,6 +34,8 @@ interface EditorStickyNote {
   dialogue_ideas: string[];
 }
 
+const MAX_TURN_CHARS = 600;
+
 // Stateless isolate-local daily counter (no manuscript text is ever stored or logged)
 const ipUsage = new Map<string, { day: string; count: number }>();
 
@@ -46,24 +48,65 @@ function corsHeaders(origin: string): Record<string, string> {
   };
 }
 
+function isDialogueLine(line: string): boolean {
+  return line.includes("「") || line.includes("『") || line.startsWith("（");
+}
+
 function splitIntoTurns(text: string): TurnBlock[] {
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
 
+  if (lines.length === 0) return [];
+
+  const totalDialogue = lines.filter(isDialogueLine).length;
   const blocks: TurnBlock[] = [];
-  for (let i = 0; i < lines.length; ) {
-    const turn_index = blocks.length + 1;
-    if (i + 1 < lines.length) {
-      blocks.push({ turn_index, text: `${lines[i]}\n${lines[i + 1]}` });
-      i += 2;
-    } else if (blocks.length > 0) {
-      blocks[blocks.length - 1].text += `\n${lines[i]}`;
-      i += 1;
+
+  if (totalDialogue < 2) {
+    let buf: string[] = [];
+    let bufChars = 0;
+    for (const line of lines) {
+      if (buf.length > 0 && bufChars + line.length > MAX_TURN_CHARS) {
+        blocks.push({ turn_index: blocks.length + 1, text: buf.join("\n") });
+        buf = [];
+        bufChars = 0;
+      }
+      buf.push(line);
+      bufChars += line.length;
+    }
+    if (buf.length > 0) {
+      blocks.push({ turn_index: blocks.length + 1, text: buf.join("\n") });
+    }
+    return blocks;
+  }
+
+  let buf: string[] = [];
+  let dialoguesInBuf = 0;
+  let bufChars = 0;
+
+  for (const line of lines) {
+    const isDlg = isDialogueLine(line);
+    if (isDlg && dialoguesInBuf >= 2) {
+      blocks.push({ turn_index: blocks.length + 1, text: buf.join("\n") });
+      buf = [];
+      dialoguesInBuf = 0;
+      bufChars = 0;
+    } else if (!isDlg && buf.length > 0 && dialoguesInBuf === 0 && bufChars + line.length > MAX_TURN_CHARS) {
+      blocks.push({ turn_index: blocks.length + 1, text: buf.join("\n") });
+      buf = [];
+      bufChars = 0;
+    }
+    if (isDlg) dialoguesInBuf += 1;
+    buf.push(line);
+    bufChars += line.length;
+  }
+
+  if (buf.length > 0) {
+    if (dialoguesInBuf === 0 && blocks.length > 0) {
+      blocks[blocks.length - 1].text += `\n${buf.join("\n")}`;
     } else {
-      blocks.push({ turn_index, text: lines[i] });
-      i += 1;
+      blocks.push({ turn_index: blocks.length + 1, text: buf.join("\n") });
     }
   }
   return blocks;

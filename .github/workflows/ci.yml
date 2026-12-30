@@ -18,3 +18,7 @@ jobs:
         run: |
           cargo test --locked || cargo test
           cargo run
+      - name: Check Worker TypeScript syntax
+        run: |
+          node --version
+          node --experimental-strip-types -e "import('./worker/src/index.ts').then(m => { if (typeof m.default?.fetch !== 'function') process.exit(1); })"

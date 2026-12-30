@@ -4,9 +4,17 @@ pub struct TurnBlock {
     pub text: String,
 }
 
-/// 決定論的ターン分割器:
-/// 本文の非空行を「発話＋応答の2行1組」で [T1], [T2], ... に番号付けする。
-/// 奇数行が末尾に余った場合は直前ターンに結合する。
+const MAX_TURN_CHARS: usize = 600;
+
+fn is_dialogue_line(line: &str) -> bool {
+    line.contains('「') || line.contains('『') || line.starts_with('（')
+}
+
+/// 決定論的ターン分割器（WEB小説の会話＋地の文対応）:
+/// - 会話行（`「` / `『` を含む行、または `（` で始まる内心行）を **発話＋応答の2発話で1ターン** に束ねる。
+/// - 発話の直後に続く地の文・行動描写は、次の発話が来るまで同じターンに吸収する（2発話後の反応描写も同一ターンに残す）。
+/// - 長大な地の文のみが続く場面は `MAX_TURN_CHARS`（600文字）付近で安全に分割する。
+/// - 末尾が地の文のみで発話を含まない場合は直前ターンへ結合する。
 pub fn split_into_turns(episode_text: &str) -> Vec<TurnBlock> {
     let lines: Vec<&str> = episode_text
         .lines()
@@ -18,28 +26,81 @@ pub fn split_into_turns(episode_text: &str) -> Vec<TurnBlock> {
         return Vec::new();
     }
 
+    let total_dialogue = lines.iter().filter(|l| is_dialogue_line(l)).count();
     let mut blocks: Vec<TurnBlock> = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let turn_index = blocks.len() + 1;
-        if i + 1 < lines.len() {
-            blocks.push(TurnBlock {
-                turn_index,
-                text: format!("{}\n{}", lines[i], lines[i + 1]),
-            });
-            i += 2;
-        } else if let Some(last) = blocks.last_mut() {
-            last.text.push('\n');
-            last.text.push_str(lines[i]);
-            i += 1;
-        } else {
-            blocks.push(TurnBlock {
-                turn_index,
-                text: lines[i].to_string(),
-            });
-            i += 1;
+
+    if total_dialogue < 2 {
+        // 会話がほぼ無い地の文中心の場面は文字数予算で分割
+        let mut buf: Vec<&str> = Vec::new();
+        let mut buf_chars = 0usize;
+        for line in lines {
+            let line_chars = line.chars().count();
+            if !buf.is_empty() && buf_chars + line_chars > MAX_TURN_CHARS {
+                blocks.push(TurnBlock {
+                    turn_index: blocks.len() + 1,
+                    text: buf.join("\n"),
+                });
+                buf.clear();
+                buf_chars = 0;
+            }
+            buf.push(line);
+            buf_chars += line_chars;
         }
+        if !buf.is_empty() {
+            blocks.push(TurnBlock {
+                turn_index: blocks.len() + 1,
+                text: buf.join("\n"),
+            });
+        }
+        return blocks;
     }
+
+    let mut buf: Vec<&str> = Vec::new();
+    let mut dialogues_in_buf = 0usize;
+    let mut buf_chars = 0usize;
+
+    for line in lines {
+        let is_dlg = is_dialogue_line(line);
+        let line_chars = line.chars().count();
+
+        if is_dlg && dialogues_in_buf >= 2 {
+            blocks.push(TurnBlock {
+                turn_index: blocks.len() + 1,
+                text: buf.join("\n"),
+            });
+            buf.clear();
+            dialogues_in_buf = 0;
+            buf_chars = 0;
+        } else if !is_dlg && !buf.is_empty() && dialogues_in_buf == 0 && buf_chars + line_chars > MAX_TURN_CHARS {
+            blocks.push(TurnBlock {
+                turn_index: blocks.len() + 1,
+                text: buf.join("\n"),
+            });
+            buf.clear();
+            buf_chars = 0;
+        }
+
+        if is_dlg {
+            dialogues_in_buf += 1;
+        }
+        buf.push(line);
+        buf_chars += line_chars;
+    }
+
+    if !buf.is_empty() {
+        if dialogues_in_buf == 0 {
+            if let Some(last) = blocks.last_mut() {
+                last.text.push('\n');
+                last.text.push_str(&buf.join("\n"));
+                return blocks;
+            }
+        }
+        blocks.push(TurnBlock {
+            turn_index: blocks.len() + 1,
+            text: buf.join("\n"),
+        });
+    }
+
     blocks
 }
 
