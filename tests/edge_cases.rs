@@ -96,3 +96,78 @@ fn hint_validator_rejects_malformed_payloads() {
     .unwrap();
     assert!(parse_and_validate_hint(&empty_arrays).is_err());
 }
+
+use fusen_editor::gate::{
+    evaluate_episode, AlertKind, GateConfig, Relationship, ResponseCost, TurnExtraction,
+};
+
+fn make_turn(
+    turn_index: usize,
+    distress_severity: u8,
+    response_cost: ResponseCost,
+    deflection_pattern: Option<&str>,
+    intentional_coldness_cues: bool,
+) -> TurnExtraction {
+    TurnExtraction {
+        turn_index,
+        distress_severity,
+        distress_signals: vec!["震え".to_string()],
+        response_cost,
+        deflection_pattern: deflection_pattern.map(|s| s.to_string()),
+        intentional_coldness_cues,
+        excerpt: format!("T{turn_index}"),
+    }
+}
+
+#[test]
+fn gate_suppresses_when_author_declared_intentional_coldness() {
+    let turns = vec![
+        make_turn(1, 5, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
+        make_turn(2, 5, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
+    ];
+    let notes = evaluate_episode(Relationship::Close, true, &turns, &GateConfig::default());
+    assert!(notes.is_empty());
+}
+
+#[test]
+fn gate_suppresses_emotional_gap_for_distant_relationship() {
+    let turns = vec![
+        make_turn(1, 5, ResponseCost::LowCostDeflection, None, false),
+        make_turn(2, 5, ResponseCost::LowCostDeflection, None, false),
+    ];
+    let notes = evaluate_episode(Relationship::Distant, false, &turns, &GateConfig::default());
+    assert!(notes.iter().all(|n| n.kind != AlertKind::EmotionalGap));
+}
+
+#[test]
+fn gate_triggers_deflection_loop_on_three_non_covered_turns() {
+    let turns = vec![
+        make_turn(1, 3, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
+        make_turn(2, 3, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
+        make_turn(3, 3, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
+    ];
+    let notes = evaluate_episode(Relationship::Acquaintance, false, &turns, &GateConfig::default());
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].kind, AlertKind::DeflectionLoop);
+    assert_eq!((notes[0].turn_start, notes[0].turn_end), (1, 3));
+}
+
+#[test]
+fn gate_caps_output_at_max_alerts_per_episode() {
+    let turns = vec![
+        make_turn(1, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+        make_turn(2, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+        make_turn(3, 1, ResponseCost::MediumAck, None, false),
+        make_turn(4, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+        make_turn(5, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+        make_turn(6, 1, ResponseCost::MediumAck, None, false),
+        make_turn(7, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+        make_turn(8, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+        make_turn(9, 1, ResponseCost::MediumAck, None, false),
+        make_turn(10, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+        make_turn(11, 5, ResponseCost::LowCostDeflection, Some("型A"), false),
+    ];
+    let cfg = GateConfig::default();
+    let notes = evaluate_episode(Relationship::Close, false, &turns, &cfg);
+    assert_eq!(notes.len(), cfg.max_alerts_per_episode);
+}
