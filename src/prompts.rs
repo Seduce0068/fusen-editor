@@ -3,7 +3,8 @@ use crate::splitter::{format_numbered_turns, TurnBlock};
 /// 監査モデルの「共犯バイアス」「ターン統合バグ」「意図的冷酷の過剰判定」を防ぐ盲検抽出プロンプト。
 /// 1. 対象キャラ（A）の性格設定・キャラシートは一切渡さない。
 /// 2. 前処理で番号付けされた [T1]..[TN] ごとに必ず1要素ずつ出力させる。
-/// 3. intentional_coldness_cues は「単に態度が冷たい・淡々としている」では false とし、
+/// 3. distress_signals は分析語ではなく本文中のセリフや描写をそのまま短く引用させる。
+/// 4. intentional_coldness_cues は「単に態度が冷たい・淡々としている」では false とし、
 ///    悪意・計算・愉悦・利用意図の明示的な内心描写があるときのみ true に限定する。
 pub fn build_blind_extractor_prompt(blocks: &[TurnBlock]) -> String {
     let n = blocks.len();
@@ -15,6 +16,7 @@ pub fn build_blind_extractor_prompt(blocks: &[TurnBlock]) -> String {
 【厳守ルール】
 - 「クールなキャラだから仕方ない」「適切な距離感だ」といった性格の正当化は禁止。
 - 本文は [T1] から [T{n}] の {n} ブロックに分割済み。turns 配列は必ず {n} 要素（turn_index: 1..={n}）を1対1で出力すること（統合・省略禁止）。
+- distress_signals には分析用語ではなく、本文中のセリフや描写をそのまま短く引用すること。
 - 各ブロックの判定基準:
   1. distress_severity (1..5): 話し手（困っている側）の危機・苦痛サインの深刻度。
      1=日常ギャグ・軽い愚痴, 2=小さな悩み, 3=明確な落ち込み・不安,

@@ -178,6 +178,33 @@ mod tests {
     }
 
     #[test]
+    fn splitter_groups_dialogue_with_interleaved_narration() {
+        let text = "「……もう限界なんだ」\n\nBは震える手でカップを置いた。\n目が赤く充血している。\n「なるほど。無理しないでね」\nAは視線も上げずにスマホを操作した。\n\n「本気で壊れそうなんだ」\n「まあ、個人の問題だからね」\nAはそのまま立ち上がった。";
+        let blocks = split_into_turns(text);
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks[0].text.contains("Bは震える手でカップを置いた。"));
+        assert!(blocks[0].text.contains("Aは視線も上げずにスマホを操作した。"));
+        assert!(blocks[1].text.contains("「本気で壊れそうなんだ」"));
+        assert!(blocks[1].text.contains("Aはそのまま立ち上がった。"));
+    }
+
+    #[test]
+    fn splitter_chunks_long_narration_without_dialogue() {
+        let para = "雨の降る夜だった。窓の外では街灯が滲んで揺れ、時計の秒針だけが規則正しく響いていた。";
+        let long_text = std::iter::repeat_n(para, 18).collect::<Vec<_>>().join("\n");
+        let blocks = split_into_turns(&long_text);
+        assert!(blocks.len() >= 2);
+        assert!(blocks.iter().enumerate().all(|(i, b)| b.turn_index == i + 1));
+    }
+
+    #[test]
+    fn blind_prompt_requires_verbatim_distress_signals() {
+        let blocks = split_into_turns("「消えたい」\n「そうか」");
+        let p = build_blind_extractor_prompt(&blocks);
+        assert!(p.contains("分析用語ではなく、本文中のセリフや描写をそのまま短く引用"));
+    }
+
+    #[test]
     fn json_parser_enforces_1_to_1_turn_cardinality() {
         let collapsed = r#"{"turns":[{"turn_index":1,"distress_severity":5,"response_cost":"LowCostDeflection","intentional_coldness_cues":false}]}"#;
         let val = parse_json_from_llm(collapsed).unwrap();
