@@ -16,7 +16,7 @@ AI併用執筆で起きやすい **「性格プロンプトの硬直（広義の
 - `src/`: ゼロ依存 Rust コア（決定論的 `[T1]`..`[TN]` ターン分割器、1対1 JSON バリデータ、Hybrid Gate、8ケース回帰ベンチマーク、`bench-long` 長文スモーク検証）
 - `tests/edge_cases.rs`: 空文字/全角空白・CRLF/空行混在・括弧入れ子・600字チャンク境界・壊れたJSON耐性を検証する統合テスト（9件）
 - `web/index.html`: Cloudflare Pages 向けの単一ファイル静的 Web UI（モバイル対応、外部CDNゼロ、オフライン体験デモ／プロキシ／BYOK 切替、`hint_source` バッジ、任意 Turnstile トークン送信、受け流しループ体験サンプル、`#text=` フラグメント受信）
-- `worker/`: Cloudflare Workers エッジプロキシ（`POST /api/check`、ステートレス中継・`RATE_LIMIT_KV` 無料枠・任意 Turnstile 検証・動的付箋＋テンプレフォールバック）と `worker/test/worker.test.ts`（Node.js 26 `node:test` ユニットテスト 16件）
+- `worker/`: Cloudflare Workers エッジプロキシ（`POST /api/check`、ステートレス中継・`RATE_LIMIT_KV` 無料枠・任意 Turnstile 検証・動的付箋＋テンプレフォールバック）と `worker/test/worker.test.ts`（Node.js 26 `node:test` ユニットテスト 21件）
 - `docs/deploy.md`: Cloudflare Workers / Pages / KV / Turnstile 本番デプロイ手順、`curl` 疎通確認、スマホ実機 UX チェックリスト
 - `extension/`: Phase 2 向け最小権限 Manifest V3 ブラウザ拡張スキャフォールド（外部 `fetch` なし、選択範囲を `#text=` フラグメントのみで Web UI へ引き渡し）と `extension/test/validate.test.mjs`（6件）
 - `.github/workflows/`: `rust-test` CI（Node.js 26 固定で Rust・拡張機能・Worker テストと構文チェックを実行）および `secret-scan / betterleaks`
@@ -36,7 +36,7 @@ cargo run -- bench-long  # 約4,000字の会話＋地の文混合テキスト前
 外部依存なし・ビルド不要で Node.js 26 のネイティブ TypeScript 実行と `node:test` を使用します。
 
 ```bash
-node --test extension/test/validate.test.mjs worker/test/worker.test.ts  # 拡張6件 + Worker 16件（合計22件）
+node --test extension/test/validate.test.mjs worker/test/worker.test.ts  # 拡張6件 + Worker 21件（合計27件）
 node -e "import('./worker/src/index.ts').then(m => { if (typeof m.default?.fetch !== 'function') process.exit(1); })"
 ```
 
