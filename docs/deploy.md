@@ -106,3 +106,43 @@ curl -sS -X POST "https://<your-worker-url>/api/check" \
 - [ ] `hint_source` バッジと確認ブロック数が表示される
 - [ ] エラー時（`403` / `429` / `502` / `503`）に次の操作案内が表示される
 - [ ] `#text=...` フラグメント付き URL で開いたとき、本文が自動入力されアドレスバーからハッシュが即座に消える
+
+## 5. 運用・ロールバック手順
+
+### Workers の直前バージョン確認・ロールバック
+
+```bash
+cd worker
+wrangler deployments list
+wrangler rollback <deployment-id>
+```
+
+### `RATE_LIMIT_KV` の無料枠キー確認
+
+キーは `rl:YYYY-MM-DD:<client-id>`（UTC 日付・TTL 付き）で保持されます。原稿本文は一切保存しません。
+
+```bash
+cd worker
+wrangler kv key list --binding=RATE_LIMIT_KV --prefix="rl:"
+```
+
+### Pages の再デプロイ / 巻き戻し
+
+Cloudflare Dashboard → Workers & Pages → `fusen-editor` → Deployments から過去デプロイを選択して **Rollback to this deployment** を実行するか、対象コミットで再実行します。
+
+```bash
+wrangler pages deploy web --project-name=fusen-editor
+```
+
+### シークレットローテーション
+
+```bash
+cd worker
+wrangler secret put LLM_API_KEY
+# 任意: Turnstile を有効化している場合
+wrangler secret put TURNSTILE_SECRET_KEY
+```
+
+### 本番設定の注意事項
+
+- 実際の Cloudflare アカウントログイン・KV 作成・API キー設定・有料プラン課金は手動で実施してください（リポジトリ内にはシークレットを含めません）。
