@@ -278,3 +278,27 @@ fn gate_uses_fallback_signal_text_when_distress_signals_empty() {
     assert_eq!(alerts.len(), 1);
     assert!(alerts[0].question.contains("深刻な限界サイン"));
 }
+
+#[test]
+fn splitter_chunks_leading_narration_before_dialogues() {
+    let para1 = "あ".repeat(350);
+    let para2 = "い".repeat(350);
+    let episode = format!("{para1}\n{para2}\n「大丈夫か？」\n「うん、平気」");
+    let blocks = split_into_turns(&episode);
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0].turn_index, 1);
+    assert_eq!(blocks[0].text, para1);
+    assert_eq!(blocks[1].turn_index, 2);
+    assert!(blocks[1].text.starts_with(&para2));
+    assert!(blocks[1].text.contains("「大丈夫か？」"));
+    assert!(blocks[1].text.contains("「うん、平気」"));
+}
+
+#[test]
+fn splitter_keeps_exact_600_chars_in_single_turn_and_splits_at_601() {
+    let exact_600 = format!("{}\n{}", "あ".repeat(300), "い".repeat(300));
+    assert_eq!(split_into_turns(&exact_600).len(), 1);
+
+    let over_601 = format!("{}\n{}", "あ".repeat(300), "い".repeat(301));
+    assert_eq!(split_into_turns(&over_601).len(), 2);
+}
