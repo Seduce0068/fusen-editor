@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "ふせん編集室 送信ラッパー",
+  "version": "0.1.0",
+  "description": "選択した原稿テキストを、外部送信なしで設定済みの「ふせん編集室」Web UIへURLフラグメント（#text=）で渡す最小ラッパー。",
+  "permissions": [
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  }
+}
