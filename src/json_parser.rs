@@ -324,3 +324,50 @@ pub fn parse_and_validate_turns(
 
     Ok(out)
 }
+
+/// 2段目の動的付箋メモ生成パスが返す構造化ヒント。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DynamicHint {
+    pub question: String,
+    pub direction_hints: Vec<String>,
+    pub dialogue_ideas: Vec<String>,
+}
+
+/// 動的付箋JSONを検証し、空欄や件数超過を弾く（失敗時は呼び出し側でテンプレへフォールバック）。
+pub fn parse_and_validate_hint(val: &JsonVal) -> Result<DynamicHint, String> {
+    let question = val
+        .get("question")
+        .and_then(JsonVal::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing or empty question".to_string())?
+        .to_string();
+
+    let extract_non_empty = |key: &str| -> Result<Vec<String>, String> {
+        let arr = val
+            .get(key)
+            .and_then(JsonVal::as_arr)
+            .ok_or_else(|| format!("Missing array field '{key}'"))?;
+        let items: Vec<String> = arr
+            .iter()
+            .filter_map(JsonVal::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .take(2)
+            .map(|s| s.to_string())
+            .collect();
+        if items.is_empty() {
+            return Err(format!("Field '{key}' must contain at least 1 non-empty item"));
+        }
+        Ok(items)
+    };
+
+    let direction_hints = extract_non_empty("direction_hints")?;
+    let dialogue_ideas = extract_non_empty("dialogue_ideas")?;
+
+    Ok(DynamicHint {
+        question,
+        direction_hints,
+        dialogue_ideas,
+    })
+}
