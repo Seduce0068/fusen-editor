@@ -133,3 +133,23 @@ test("background.js allows localhost http URL for local testing", async () => {
   assert.equal(env.createdTabs.length, 1);
   assert.equal(env.createdTabs[0].url, `http://localhost:8788/#text=${encodeURIComponent("テスト")}`);
 });
+
+test("background.js falls back to executeScript when info.selectionText is empty", async () => {
+  const env = loadBackgroundWithMockChrome("http://127.0.0.1:8788/", "  「大丈夫」  ");
+  await env.menuListener({ menuItemId: "fusen-editor-send-selection", selectionText: "" }, { id: 9 });
+  assert.equal(env.openedOptions, false);
+  assert.equal(env.createdTabs.length, 1);
+  assert.equal(env.createdTabs[0].url, `http://127.0.0.1:8788/#text=${encodeURIComponent("「大丈夫」")}`);
+});
+
+test("background.js ignores unrelated menuItemId and whitespace-only selection", async () => {
+  const env1 = loadBackgroundWithMockChrome("https://example.pages.dev/", "本文");
+  await env1.menuListener({ menuItemId: "other-menu-id", selectionText: "本文" }, { id: 1 });
+  assert.equal(env1.createdTabs.length, 0);
+  assert.equal(env1.openedOptions, false);
+
+  const env2 = loadBackgroundWithMockChrome("https://example.pages.dev/", "   \n\t  ");
+  await env2.menuListener({ menuItemId: "fusen-editor-send-selection", selectionText: "   " }, { id: 2 });
+  assert.equal(env2.createdTabs.length, 0);
+  assert.equal(env2.openedOptions, false);
+});
