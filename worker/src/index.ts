@@ -1,3 +1,8 @@
+interface KVNamespaceLike {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
+}
+
 export interface Env {
   LLM_API_KEY?: string;
   LLM_BASE_URL?: string;
@@ -5,6 +10,9 @@ export interface Env {
   FREE_DAILY_LIMIT?: string;
   MAX_CHARS?: string;
   ALLOWED_ORIGIN?: string;
+  DYNAMIC_HINTS?: string;
+  RATE_LIMIT_KV?: KVNamespaceLike;
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 type Relationship = "close" | "acquaintance" | "distant";
@@ -34,16 +42,24 @@ interface EditorStickyNote {
   dialogue_ideas: string[];
 }
 
-const MAX_TURN_CHARS = 600;
+interface DynamicHint {
+  question: string;
+  direction_hints: string[];
+  dialogue_ideas: string[];
+}
 
-// Stateless isolate-local daily counter (no manuscript text is ever stored or logged)
+const MAX_TURN_CHARS = 600;
+const RATE_LIMIT_TTL_SECS = 86400 * 2;
+
+// Fallback isolate-local daily counter when RATE_LIMIT_KV is not bound (no manuscript text is ever stored or logged)
 const ipUsage = new Map<string, { day: string; count: number }>();
 
 function corsHeaders(origin: string): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": origin || "*",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-User-Api-Key, X-User-Base-Url, X-User-Model",
+    "Access-Control-Allow-Headers":
+      "Content-Type, X-User-Api-Key, X-User-Base-Url, X-User-Model, CF-Turnstile-Response",
     "Cache-Control": "no-store",
   };
 }
@@ -135,16 +151,60 @@ function buildBlindExtractorPrompt(blocks: TurnBlock[]): string {
 ${numbered}`;
 }
 
-function parseAndValidateTurns(raw: string, expectedCount: number): TurnExtraction[] {
+function buildEditorHintPrompt(
+  relationshipMemo: string,
+  excerpt: string,
+  detectedSummary: string
+): string {
+  return `あなたはWEB小説の担当編集者です。作者の文体を尊重し、以下の違和感候補について「付箋メモ」を1枚だけJSONで作成してください。
+
+【厳守ルール】
+- 本文の書き直し（段落リライト）は絶対にしない。
+- 「おかしい」「間違っている」と断定せず、「意図的な演出でしょうか？」と確認する口調にする。
+- 内部スコアや専門用語は書かない。
+- dialogue_ideas は必ず【該当箇所抜粋】に登場する聞き手の口調・一人称・語尾に合わせること。抜粋から判断できない場合のみ中性的な表現にする。
+- direction_hints は行動・間の演出ヒントを2点、dialogue_ideas は短いセリフ案を2本、それぞれ簡潔に書く。
+
+【出力形式（JSONのみ）】
+{"question":"意図を確認する問いかけ1文","direction_hints":["演出ヒント1","演出ヒント2"],"dialogue_ideas":["「セリフ案1」","「セリフ案2」"]}
+
+【関係性メモ】
+${relationshipMemo}
+
+【検知された状況】
+${detectedSummary}
+
+【該当箇所抜粋】
+${excerpt}`;
+}
+
+function relationshipLabel(rel: Relationship): string {
+  switch (rel) {
+    case "close":
+      return "親しい間柄（親友・恋人・家族・相棒など）";
+    case "acquaintance":
+      return "顔見知り・同僚・クラスメイト";
+    case "distant":
+      return "初対面・他人・事務的窓口";
+  }
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> {
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   if (start === -1 || end === -1 || end < start) {
-    throw new Error("No JSON object returned by extractor");
+    throw new Error("No JSON object returned by LLM");
   }
-  const parsed = JSON.parse(raw.slice(start, end + 1));
+  return JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
+}
+
+function parseAndValidateTurns(raw: string, expectedCount: number): TurnExtraction[] {
+  const parsed = extractJsonObject(raw);
   if (!Array.isArray(parsed.turns) || parsed.turns.length !== expectedCount) {
     throw new Error(
-      `Turn cardinality mismatch: expected ${expectedCount}, got ${parsed.turns?.length ?? 0}`
+      `Turn cardinality mismatch: expected ${expectedCount}, got ${
+        Array.isArray(parsed.turns) ? parsed.turns.length : 0
+      }`
     );
   }
   return parsed.turns.map((item: Record<string, unknown>, idx: number) => {
@@ -179,6 +239,30 @@ function parseAndValidateTurns(raw: string, expectedCount: number): TurnExtracti
       excerpt: typeof item.excerpt === "string" ? item.excerpt : "",
     };
   });
+}
+
+function parseAndValidateHint(raw: string): DynamicHint {
+  const parsed = extractJsonObject(raw);
+  const question = typeof parsed.question === "string" ? parsed.question.trim() : "";
+  if (!question) throw new Error("Missing or empty question");
+
+  const extractList = (key: string): string[] => {
+    const arr = parsed[key];
+    if (!Array.isArray(arr)) throw new Error(`Missing array field '${key}'`);
+    const items = arr
+      .filter((x): x is string => typeof x === "string")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .slice(0, 2);
+    if (items.length === 0) throw new Error(`Field '${key}' must contain at least 1 non-empty item`);
+    return items;
+  };
+
+  return {
+    question,
+    direction_hints: extractList("direction_hints"),
+    dialogue_ideas: extractList("dialogue_ideas"),
+  };
 }
 
 function evaluateHybridGate(
@@ -285,11 +369,12 @@ function evaluateHybridGate(
     .map(({ priority: _p, ...note }) => note);
 }
 
-async function callExtractor(
+async function callLlm(
   baseUrl: string,
   apiKey: string,
   model: string,
-  prompt: string
+  prompt: string,
+  temperature = 0.1
 ): Promise<string> {
   const url = `${baseUrl.replace(/\/$/, "")}/chat/completions`;
   const resp = await fetch(url, {
@@ -300,7 +385,7 @@ async function callExtractor(
     },
     body: JSON.stringify({
       model,
-      temperature: 0.1,
+      temperature,
       messages: [{ role: "user", content: prompt }],
     }),
   });
@@ -313,6 +398,96 @@ async function callExtractor(
   const content = data.choices?.[0]?.message?.content;
   if (!content) throw new Error("Empty LLM response");
   return content;
+}
+
+async function enrichNotesWithDynamicHints(
+  baseUrl: string,
+  apiKey: string,
+  model: string,
+  relationship: Relationship,
+  blocks: TurnBlock[],
+  notes: EditorStickyNote[]
+): Promise<{ notes: EditorStickyNote[]; hintSource: "dynamic" | "template" | "mixed" }> {
+  if (notes.length === 0) return { notes, hintSource: "template" };
+  let dynamicCount = 0;
+  const relText = relationshipLabel(relationship);
+
+  const enriched = await Promise.all(
+    notes.map(async (note) => {
+      const excerpt = blocks
+        .filter((b) => b.turn_index >= note.turn_start && b.turn_index <= note.turn_end)
+        .map((b) => `[T${b.turn_index}]\n${b.text}`)
+        .join("\n\n");
+      const summary =
+        note.kind === "EmotionalGap"
+          ? `T${note.turn_start}〜T${note.turn_end}: 相手の強い限界サインに対して日常トーンの受け流しが連続している`
+          : `T${note.turn_start}〜T${note.turn_end}: 同じ型の受け流し表現が反復されている`;
+      try {
+        const raw = await callLlm(
+          baseUrl,
+          apiKey,
+          model,
+          buildEditorHintPrompt(relText, excerpt, summary),
+          0.3
+        );
+        const hint = parseAndValidateHint(raw);
+        dynamicCount += 1;
+        return {
+          ...note,
+          question: hint.question,
+          direction_hints: hint.direction_hints,
+          dialogue_ideas: hint.dialogue_ideas,
+        };
+      } catch {
+        // Safe fallback to deterministic template sticky note
+        return note;
+      }
+    })
+  );
+
+  const hintSource =
+    dynamicCount === notes.length ? "dynamic" : dynamicCount > 0 ? "mixed" : "template";
+  return { notes: enriched, hintSource };
+}
+
+async function verifyTurnstile(
+  secretKey: string,
+  token: string,
+  remoteIp: string
+): Promise<boolean> {
+  if (!token) return false;
+  const form = new URLSearchParams();
+  form.set("secret", secretKey);
+  form.set("response", token);
+  if (remoteIp && remoteIp !== "unknown") {
+    form.set("remoteip", remoteIp);
+  }
+  const resp = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST",
+    body: form,
+  });
+  if (!resp.ok) return false;
+  const result = (await resp.json()) as { success?: boolean };
+  return result.success === true;
+}
+
+async function getDailyCount(env: Env, ip: string, today: string): Promise<number> {
+  if (env.RATE_LIMIT_KV) {
+    const raw = await env.RATE_LIMIT_KV.get(`rl:${today}:${ip}`);
+    return raw ? Number(raw) || 0 : 0;
+  }
+  const entry = ipUsage.get(ip);
+  return entry && entry.day === today ? entry.count : 0;
+}
+
+async function setDailyCount(env: Env, ip: string, today: string, count: number): Promise<void> {
+  if (env.RATE_LIMIT_KV) {
+    await env.RATE_LIMIT_KV.put(`rl:${today}:${ip}`, String(count), {
+      expirationTtl: RATE_LIMIT_TTL_SECS,
+    });
+    return;
+  }
+  ipUsage.set(ip, { day: today, count });
 }
 
 export default {
@@ -337,27 +512,13 @@ export default {
       );
     }
 
-    if (!isByok) {
-      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-      const today = new Date().toISOString().slice(0, 10);
-      const limit = Number(env.FREE_DAILY_LIMIT || "2");
-      const entry = ipUsage.get(ip);
-      if (entry && entry.day === today && entry.count >= limit) {
-        return new Response(
-          JSON.stringify({
-            error: `無料おためし枠（1日${limit}回）に達しました。明日またお試しいただくか、自分のAPIキー（BYOK）をご利用ください。`,
-          }),
-          { status: 429, headers }
-        );
-      }
-      ipUsage.set(ip, { day: today, count: entry && entry.day === today ? entry.count + 1 : 1 });
-    }
-
     const body = (await request.json()) as {
       text?: string;
       relationship?: Relationship;
       intentional_coldness?: boolean;
+      turnstile_token?: string;
     };
+
     const text = (body.text || "").trim();
     const maxChars = Number(env.MAX_CHARS || "6000");
     if (!text) {
@@ -368,6 +529,36 @@ export default {
         JSON.stringify({ error: `本文は${maxChars}文字以内で入力してください（現在${text.length}文字）` }),
         { status: 400, headers }
       );
+    }
+
+    if (!isByok) {
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      if (env.TURNSTILE_SECRET_KEY) {
+        const token =
+          body.turnstile_token?.trim() ||
+          request.headers.get("CF-Turnstile-Response")?.trim() ||
+          "";
+        const ok = await verifyTurnstile(env.TURNSTILE_SECRET_KEY, token, ip);
+        if (!ok) {
+          return new Response(
+            JSON.stringify({ error: "bot対策チェック（Turnstile）に失敗しました。再読み込みしてお試しください。" }),
+            { status: 403, headers }
+          );
+        }
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const limit = Number(env.FREE_DAILY_LIMIT || "2");
+      const current = await getDailyCount(env, ip, today);
+      if (current >= limit) {
+        return new Response(
+          JSON.stringify({
+            error: `無料おためし枠（1日${limit}回）に達しました。明日またお試しいただくか、自分のAPIキー（BYOK）をご利用ください。`,
+          }),
+          { status: 429, headers }
+        );
+      }
+      await setDailyCount(env, ip, today, current + 1);
     }
 
     const blocks = splitIntoTurns(text);
@@ -385,7 +576,7 @@ export default {
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const raw = await callExtractor(baseUrl, apiKey, model, prompt);
+        const raw = await callLlm(baseUrl, apiKey, model, prompt, 0.1);
         turns = parseAndValidateTurns(raw, blocks.length);
         break;
       } catch (e) {
@@ -400,16 +591,24 @@ export default {
       );
     }
 
-    const notes = evaluateHybridGate(
-      body.relationship || "close",
+    const relationship: Relationship = body.relationship || "close";
+    const rawNotes = evaluateHybridGate(
+      relationship,
       Boolean(body.intentional_coldness),
       turns
     );
+
+    const dynamicEnabled = (env.DYNAMIC_HINTS || "true").toLowerCase() !== "false";
+    const { notes, hintSource } =
+      dynamicEnabled && rawNotes.length > 0
+        ? await enrichNotesWithDynamicHints(baseUrl, apiKey, model, relationship, blocks, rawNotes)
+        : { notes: rawNotes, hintSource: "template" as const };
 
     return new Response(
       JSON.stringify({
         turn_count: blocks.length,
         notes,
+        hint_source: hintSource,
         privacy: "manuscript_discarded_in_memory",
       }),
       { status: 200, headers }

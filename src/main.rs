@@ -242,3 +242,34 @@ mod tests {
         assert!(p.contains("内部スコアや専門用語は書かない"));
     }
 }
+
+#[cfg(test)]
+mod dynamic_hint_tests {
+    use fusen_editor::json_parser::{parse_and_validate_hint, parse_json_from_llm};
+    use fusen_editor::prompts::build_editor_hint_prompt;
+
+    #[test]
+    fn editor_hint_prompt_requests_json_and_tone_match() {
+        let p = build_editor_hint_prompt("AとBは親友", "「私は大丈夫です」", "温度差検知");
+        assert!(p.contains("【出力形式（JSONのみ）】"));
+        assert!(p.contains("口調・一人称・語尾に合わせること"));
+    }
+
+    #[test]
+    fn hint_parser_accepts_fenced_valid_hint_and_caps_at_two() {
+        let raw = "```json\n{\"question\":\"意図的な距離でしょうか？\",\"direction_hints\":[\"手を止める\",\"視線を戻す\",\"3つ目は切り捨て\"],\"dialogue_ideas\":[\"「……ごめん、やっぱり無理だ」\"]}\n```";
+        let val = parse_json_from_llm(raw).unwrap();
+        let hint = parse_and_validate_hint(&val).unwrap();
+        assert_eq!(hint.question, "意図的な距離でしょうか？");
+        assert_eq!(hint.direction_hints.len(), 2);
+        assert_eq!(hint.dialogue_ideas.len(), 1);
+    }
+
+    #[test]
+    fn hint_parser_rejects_missing_dialogue_ideas() {
+        let raw = r#"{"question":"意図でしょうか？","direction_hints":["間を入れる"],"dialogue_ideas":[]}"#;
+        let val = parse_json_from_llm(raw).unwrap();
+        let err = parse_and_validate_hint(&val).unwrap_err();
+        assert!(err.contains("dialogue_ideas"));
+    }
+}
