@@ -23,3 +23,15 @@
 3. 開いたタブに本文が自動入力されるので、関係性を選んで実行する
 
 ※ Google Docs のキャンバス描画モードでは `window.getSelection()` が空になる場合があります。その場合はコピーして Web UI へ貼り付けてください。
+
+## テスト
+
+`node:test` を用いたユニットテスト・静的検証（8件）を以下で実行できます。
+
+```sh
+node --test extension/test/validate.test.mjs
+```
+
+- `manifest.json` の Manifest V3・最小権限チェック
+- `innerHTML` / `fetch` / `<all_urls>` 不使用の静的検査
+- `background.js` のメニュー登録、HTTPS / `localhost` URL 検証、`#text=` フラグメント転送・6,000 文字上限・`executeScript` フォールバック検証
