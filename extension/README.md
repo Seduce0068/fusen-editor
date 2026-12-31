@@ -26,7 +26,7 @@
 
 ## テスト
 
-`node:test` を用いたユニットテスト・静的検証（8件）を以下で実行できます。
+`node:test` を用いたユニットテスト・静的検証（10件）を以下で実行できます。
 
 ```sh
 node --test extension/test/validate.test.mjs
