@@ -153,3 +153,71 @@ test("background.js ignores unrelated menuItemId and whitespace-only selection",
   assert.equal(env2.createdTabs.length, 0);
   assert.equal(env2.openedOptions, false);
 });
+
+function loadOptionsWithMockChrome(initialTargetUrl = "") {
+  const inputEl = { value: "" };
+  const statusEl = { textContent: "", style: { color: "" } };
+  let clickListener = null;
+  const saveBtn = {
+    addEventListener(event, fn) {
+      if (event === "click") clickListener = fn;
+    },
+  };
+  const saved = [];
+  const chrome = {
+    storage: {
+      sync: {
+        get(_defaults, cb) {
+          cb({ targetUrl: initialTargetUrl });
+        },
+        set(obj, cb) {
+          saved.push(obj);
+          if (cb) cb();
+        },
+      },
+    },
+  };
+  const document = {
+    getElementById(id) {
+      if (id === "targetUrl") return inputEl;
+      if (id === "saveBtn") return saveBtn;
+      if (id === "status") return statusEl;
+      return null;
+    },
+  };
+  const code = fs.readFileSync(path.join(extDir, "options.js"), "utf8");
+  vm.runInNewContext(code, { chrome, document, URL });
+  return { inputEl, statusEl, clickListener, saved };
+}
+
+test("options.js loads saved URL and rejects invalid or insecure values", () => {
+  const env = loadOptionsWithMockChrome("https://fusen.example.pages.dev/");
+  assert.equal(env.inputEl.value, "https://fusen.example.pages.dev/");
+
+  for (const bad of ["", "   ", "http://example.com/", "javascript:alert(1)", "not-a-url"]) {
+    env.inputEl.value = bad;
+    env.clickListener();
+    assert.equal(env.saved.length, 0, `should reject: ${bad}`);
+    assert.equal(env.statusEl.style.color, "#7d231d");
+    assert.match(env.statusEl.textContent, /有効な URL/);
+  }
+});
+
+test("options.js saves valid https and localhost/127.0.0.1 URLs", () => {
+  const env = loadOptionsWithMockChrome("");
+  for (const good of [
+    "  https://fusen.example.pages.dev/  ",
+    "http://localhost:8788/",
+    "http://127.0.0.1:8788/",
+  ]) {
+    env.inputEl.value = good;
+    env.clickListener();
+    assert.equal(env.statusEl.style.color, "#1f4d36");
+    assert.equal(env.statusEl.textContent, "保存しました。");
+  }
+  assert.deepEqual(env.saved.map((x) => x.targetUrl), [
+    "https://fusen.example.pages.dev/",
+    "http://localhost:8788/",
+    "http://127.0.0.1:8788/",
+  ]);
+});
