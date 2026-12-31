@@ -302,3 +302,44 @@ fn splitter_keeps_exact_600_chars_in_single_turn_and_splits_at_601() {
     let over_601 = format!("{}\n{}", "あ".repeat(300), "い".repeat(301));
     assert_eq!(split_into_turns(&over_601).len(), 2);
 }
+
+#[test]
+fn blind_extractor_prompt_includes_turn_bounds_and_blind_rules() {
+    let blocks = vec![
+        fusen_editor::splitter::TurnBlock {
+            turn_index: 1,
+            text: "「もう無理だ」".to_string(),
+        },
+        fusen_editor::splitter::TurnBlock {
+            turn_index: 2,
+            text: "「大丈夫だよ」".to_string(),
+        },
+        fusen_editor::splitter::TurnBlock {
+            turn_index: 3,
+            text: "「本当に？」".to_string(),
+        },
+    ];
+    let prompt = fusen_editor::prompts::build_blind_extractor_prompt(&blocks);
+    assert!(prompt.contains("[T1] から [T3] の 3 ブロックに分割済み"));
+    assert!(prompt.contains("turn_index: 1..=3"));
+    assert!(prompt.contains("全3ターン"));
+    assert!(prompt.contains("[T1]\n「もう無理だ」"));
+    assert!(prompt.contains("[T3]\n「本当に？」"));
+    assert!(prompt.contains("intentional_coldness_cues"));
+    assert!(prompt.contains("性格の正当化は禁止"));
+}
+
+#[test]
+fn editor_hint_prompt_embeds_context_and_non_rewrite_rules() {
+    let prompt = fusen_editor::prompts::build_editor_hint_prompt(
+        "長年の親友",
+        "「眠れない」\n「そうか」",
+        "強い限界サインの直後に低コスト受け流しが続いています",
+    );
+    assert!(prompt.contains("【関係性メモ】\n長年の親友"));
+    assert!(prompt.contains("【検知された状況】\n強い限界サインの直後に低コスト受け流しが続いています"));
+    assert!(prompt.contains("【該当箇所抜粋】\n「眠れない」\n「そうか」"));
+    assert!(prompt.contains("本文の書き直し（段落リライト）は絶対にしない"));
+    assert!(prompt.contains("意図的な演出でしょうか？"));
+    assert!(prompt.contains("dialogue_ideas"));
+}
