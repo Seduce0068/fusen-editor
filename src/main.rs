@@ -260,6 +260,19 @@ mod tests {
     }
 
     #[test]
+    fn json_parser_rejects_fractional_severity_or_turn_index() {
+        let fractional_severity = r#"{"turns":[{"turn_index":1,"distress_severity":4.9,"distress_signals":[],"response_cost":"LowCostDeflection","intentional_coldness_cues":false,"excerpt":"x"}]}"#;
+        let val = parse_json_from_llm(fractional_severity).unwrap();
+        let err = parse_and_validate_turns(&val, 1).unwrap_err();
+        assert!(err.contains("Missing distress_severity"), "{err}");
+
+        let fractional_turn = r#"{"turns":[{"turn_index":1.9,"distress_severity":4,"distress_signals":[],"response_cost":"LowCostDeflection","intentional_coldness_cues":false,"excerpt":"x"}]}"#;
+        let val = parse_json_from_llm(fractional_turn).unwrap();
+        let err = parse_and_validate_turns(&val, 1).unwrap_err();
+        assert!(err.contains("Missing turn_index"), "{err}");
+    }
+
+    #[test]
     fn hybrid_gate_achieves_zero_fp_and_zero_fn_on_benchmark() {
         let cfg = GateConfig::default();
         for c in all_cases() {
