@@ -71,7 +71,11 @@ pub fn split_into_turns(episode_text: &str) -> Vec<TurnBlock> {
             buf.clear();
             dialogues_in_buf = 0;
             buf_chars = 0;
-        } else if !is_dlg && !buf.is_empty() && dialogues_in_buf == 0 && buf_chars + line_chars > MAX_TURN_CHARS {
+        } else if !is_dlg
+            && !buf.is_empty()
+            && dialogues_in_buf == 0
+            && buf_chars + line_chars > MAX_TURN_CHARS
+        {
             blocks.push(TurnBlock {
                 turn_index: blocks.len() + 1,
                 text: buf.join("\n"),

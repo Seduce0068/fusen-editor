@@ -1,4 +1,4 @@
-use crate::splitter::{format_numbered_turns, TurnBlock};
+use crate::splitter::{TurnBlock, format_numbered_turns};
 
 /// 監査モデルの「共犯バイアス」「ターン統合バグ」「意図的冷酷の過剰判定」を防ぐ盲検抽出プロンプト。
 /// 1. 対象キャラ（A）の性格設定・キャラシートは一切渡さない。

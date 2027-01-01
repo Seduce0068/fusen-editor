@@ -103,8 +103,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        let s = std::str::from_utf8(&self.bytes[start..self.pos])
-            .map_err(|e| e.to_string())?;
+        let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|e| e.to_string())?;
         let n: f64 = s.parse().map_err(|_| format!("Invalid number '{s}'"))?;
         Ok(JsonVal::Num(n))
     }
@@ -153,8 +152,8 @@ impl<'a> Parser<'a> {
                     other => return Err(format!("Unknown escape \\{}", other as char)),
                 }
             } else {
-                let rest = std::str::from_utf8(&self.bytes[self.pos..])
-                    .map_err(|e| e.to_string())?;
+                let rest =
+                    std::str::from_utf8(&self.bytes[self.pos..]).map_err(|e| e.to_string())?;
                 let ch = rest.chars().next().ok_or("EOF in string")?;
                 out.push(ch);
                 self.pos += ch.len_utf8();
@@ -180,7 +179,12 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                     return Ok(JsonVal::Arr(items));
                 }
-                other => return Err(format!("Expected ',' or ']' at {}, got {:?}", self.pos, other)),
+                other => {
+                    return Err(format!(
+                        "Expected ',' or ']' at {}, got {:?}",
+                        self.pos, other
+                    ));
+                }
             }
         }
     }
@@ -209,7 +213,12 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                     return Ok(JsonVal::Obj(entries));
                 }
-                other => return Err(format!("Expected ',' or '}}' at {}, got {:?}", self.pos, other)),
+                other => {
+                    return Err(format!(
+                        "Expected ',' or '}}' at {}, got {:?}",
+                        self.pos, other
+                    ));
+                }
             }
         }
     }
@@ -271,7 +280,9 @@ pub fn parse_and_validate_turns(
             .and_then(JsonVal::as_u64)
             .ok_or_else(|| format!("Missing distress_severity at T{turn_index}"))?;
         if !(1..=5).contains(&severity) {
-            return Err(format!("Out-of-range distress_severity {severity} at T{turn_index}"));
+            return Err(format!(
+                "Out-of-range distress_severity {severity} at T{turn_index}"
+            ));
         }
 
         let cost_str = item
@@ -359,7 +370,9 @@ pub fn parse_and_validate_hint(val: &JsonVal) -> Result<DynamicHint, String> {
             .map(|s| s.to_string())
             .collect();
         if items.is_empty() {
-            return Err(format!("Field '{key}' must contain at least 1 non-empty item"));
+            return Err(format!(
+                "Field '{key}' must contain at least 1 non-empty item"
+            ));
         }
         Ok(items)
     };
