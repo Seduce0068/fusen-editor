@@ -25,7 +25,9 @@ impl JsonVal {
     }
     pub fn as_u64(&self) -> Option<u64> {
         match self {
-            JsonVal::Num(n) if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 && *n <= (u64::MAX as f64) => {
+            JsonVal::Num(n)
+                if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 && *n <= (u64::MAX as f64) =>
+            {
                 Some(*n as u64)
             }
             _ => None,
