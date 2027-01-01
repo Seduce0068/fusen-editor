@@ -19,7 +19,7 @@ jobs:
           node-version: "26"
       - name: Run Rust unit tests, offline benchmark, and long-form smoke check
         run: |
-          cargo test --locked || cargo test
+          cargo test --locked
           cargo run
           cargo run -- bench-long
       - name: Run extension and Worker node:test suites
