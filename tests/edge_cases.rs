@@ -1,4 +1,6 @@
-use fusen_editor::json_parser::{parse_and_validate_hint, parse_and_validate_turns, parse_json_from_llm};
+use fusen_editor::json_parser::{
+    parse_and_validate_hint, parse_and_validate_turns, parse_json_from_llm,
+};
 use fusen_editor::splitter::{format_numbered_turns, split_into_turns};
 
 #[test]
@@ -21,7 +23,8 @@ fn splitter_handles_crlf_blank_lines_and_fullwidth_spaces() {
 
 #[test]
 fn splitter_handles_nested_brackets_and_inner_monologue() {
-    let input = "「『もういい』って意味じゃないだろ」\n（うるさいな……）\n「黙ってろ」\n「分かったよ」";
+    let input =
+        "「『もういい』って意味じゃないだろ」\n（うるさいな……）\n「黙ってろ」\n「分かったよ」";
     let blocks = split_into_turns(input);
     // 4 dialogue/monologue lines -> 2 turns of 2 utterances each
     assert_eq!(blocks.len(), 2);
@@ -46,8 +49,17 @@ fn splitter_chunks_single_dialogue_long_narration_at_boundary() {
     let para = "あ".repeat(250);
     let input = format!("{para}\n{para}\n{para}\n「最後に一言だけ」\n{para}");
     let blocks = split_into_turns(&input);
-    assert!(blocks.len() >= 2, "expected chunking at 600-char boundary, got {}", blocks.len());
-    assert!(blocks.iter().enumerate().all(|(i, b)| b.turn_index == i + 1));
+    assert!(
+        blocks.len() >= 2,
+        "expected chunking at 600-char boundary, got {}",
+        blocks.len()
+    );
+    assert!(
+        blocks
+            .iter()
+            .enumerate()
+            .all(|(i, b)| b.turn_index == i + 1)
+    );
 }
 
 #[test]
@@ -84,10 +96,9 @@ fn hint_validator_rejects_malformed_payloads() {
     let empty_obj = parse_json_from_llm("{}").unwrap();
     assert!(parse_and_validate_hint(&empty_obj).is_err());
 
-    let missing_direction = parse_json_from_llm(
-        r#"{"question": "意図的ですか？", "dialogue_ideas": ["「ごめん」"]}"#,
-    )
-    .unwrap();
+    let missing_direction =
+        parse_json_from_llm(r#"{"question": "意図的ですか？", "dialogue_ideas": ["「ごめん」"]}"#)
+            .unwrap();
     assert!(parse_and_validate_hint(&missing_direction).is_err());
 
     let empty_arrays = parse_json_from_llm(
@@ -98,7 +109,7 @@ fn hint_validator_rejects_malformed_payloads() {
 }
 
 use fusen_editor::gate::{
-    evaluate_episode, AlertKind, GateConfig, Relationship, ResponseCost, TurnExtraction,
+    AlertKind, GateConfig, Relationship, ResponseCost, TurnExtraction, evaluate_episode,
 };
 
 fn make_turn(
@@ -122,8 +133,20 @@ fn make_turn(
 #[test]
 fn gate_suppresses_when_author_declared_intentional_coldness() {
     let turns = vec![
-        make_turn(1, 5, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
-        make_turn(2, 5, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
+        make_turn(
+            1,
+            5,
+            ResponseCost::LowCostDeflection,
+            Some("一般論への逃げ"),
+            false,
+        ),
+        make_turn(
+            2,
+            5,
+            ResponseCost::LowCostDeflection,
+            Some("一般論への逃げ"),
+            false,
+        ),
     ];
     let notes = evaluate_episode(Relationship::Close, true, &turns, &GateConfig::default());
     assert!(notes.is_empty());
@@ -142,11 +165,34 @@ fn gate_suppresses_emotional_gap_for_distant_relationship() {
 #[test]
 fn gate_triggers_deflection_loop_on_three_non_covered_turns() {
     let turns = vec![
-        make_turn(1, 3, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
-        make_turn(2, 3, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
-        make_turn(3, 3, ResponseCost::LowCostDeflection, Some("一般論への逃げ"), false),
+        make_turn(
+            1,
+            3,
+            ResponseCost::LowCostDeflection,
+            Some("一般論への逃げ"),
+            false,
+        ),
+        make_turn(
+            2,
+            3,
+            ResponseCost::LowCostDeflection,
+            Some("一般論への逃げ"),
+            false,
+        ),
+        make_turn(
+            3,
+            3,
+            ResponseCost::LowCostDeflection,
+            Some("一般論への逃げ"),
+            false,
+        ),
     ];
-    let notes = evaluate_episode(Relationship::Acquaintance, false, &turns, &GateConfig::default());
+    let notes = evaluate_episode(
+        Relationship::Acquaintance,
+        false,
+        &turns,
+        &GateConfig::default(),
+    );
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].kind, AlertKind::DeflectionLoop);
     assert_eq!((notes[0].turn_start, notes[0].turn_end), (1, 3));
@@ -337,7 +383,9 @@ fn editor_hint_prompt_embeds_context_and_non_rewrite_rules() {
         "強い限界サインの直後に低コスト受け流しが続いています",
     );
     assert!(prompt.contains("【関係性メモ】\n長年の親友"));
-    assert!(prompt.contains("【検知された状況】\n強い限界サインの直後に低コスト受け流しが続いています"));
+    assert!(
+        prompt.contains("【検知された状況】\n強い限界サインの直後に低コスト受け流しが続いています")
+    );
     assert!(prompt.contains("【該当箇所抜粋】\n「眠れない」\n「そうか」"));
     assert!(prompt.contains("本文の書き直し（段落リライト）は絶対にしない"));
     assert!(prompt.contains("意図的な演出でしょうか？"));

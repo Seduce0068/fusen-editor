@@ -174,7 +174,14 @@ pub fn evaluate_episode(
         }
         if let Some(s) = streak_start {
             let end = turns.last().map(|t| t.turn_index).unwrap_or(s);
-            flush_streak(&mut alerts, Some(s), end, streak_len, max_sev, &collected_signals);
+            flush_streak(
+                &mut alerts,
+                Some(s),
+                end,
+                streak_len,
+                max_sev,
+                &collected_signals,
+            );
         }
     }
 

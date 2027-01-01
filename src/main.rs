@@ -1,5 +1,5 @@
-use fusen_editor::fixtures::{all_cases, TestCase};
-use fusen_editor::gate::{evaluate_episode, GateConfig};
+use fusen_editor::fixtures::{TestCase, all_cases};
+use fusen_editor::gate::{GateConfig, evaluate_episode};
 use fusen_editor::json_parser::{parse_and_validate_turns, parse_json_from_llm};
 use fusen_editor::prompts::build_blind_extractor_prompt;
 use fusen_editor::splitter::split_into_turns;
@@ -32,7 +32,11 @@ fn run_offline() {
         }
         println!(
             "[{}] {} (turns={}) -> expected={}, triggered={}, alerts={}",
-            if triggered == c.expected_alert { "PASS" } else { "FAIL" },
+            if triggered == c.expected_alert {
+                "PASS"
+            } else {
+                "FAIL"
+            },
             c.id,
             blocks.len(),
             c.expected_alert,
@@ -124,7 +128,14 @@ fn run_eval_batch_stdin() {
                     sev_summary.join(" ; ")
                 );
                 for (i, a) in alerts.iter().enumerate() {
-                    println!("  付箋#{}: {:?} (T{}..T{}) -> {}", i + 1, a.kind, a.turn_start, a.turn_end, a.question);
+                    println!(
+                        "  付箋#{}: {:?} (T{}..T{}) -> {}",
+                        i + 1,
+                        a.kind,
+                        a.turn_start,
+                        a.turn_end,
+                        a.question
+                    );
                 }
             }
             Err(e) => {
@@ -144,7 +155,6 @@ fn run_eval_batch_stdin() {
         validation_errors
     );
 }
-
 
 fn build_long_smoke_manuscript(target_min_chars: usize) -> String {
     let scene = "「……最近ずっと眠れなくて、このまま消えたいって思うことがある」Bの声は掠れ、マグカップを持つ手が震えていた。\n\
@@ -168,7 +178,10 @@ fn run_bench_long() {
     let prompt = build_blind_extractor_prompt(&blocks);
     let elapsed_us = start.elapsed().as_micros();
 
-    let contiguous = blocks.iter().enumerate().all(|(i, b)| b.turn_index == i + 1);
+    let contiguous = blocks
+        .iter()
+        .enumerate()
+        .all(|(i, b)| b.turn_index == i + 1);
     println!(
         "bench-long: chars={} | turns={} | prompt_chars={} | contiguous={} | elapsed_us={}",
         char_count,
@@ -177,7 +190,10 @@ fn run_bench_long() {
         contiguous,
         elapsed_us
     );
-    assert!(char_count >= 3000 && char_count <= 6000, "unexpected char count: {char_count}");
+    assert!(
+        char_count >= 3000 && char_count <= 6000,
+        "unexpected char count: {char_count}"
+    );
     assert!(contiguous, "turn indices must be contiguous 1..=N");
     assert!(!blocks.is_empty(), "must produce non-empty turn blocks");
 }
@@ -221,18 +237,28 @@ mod tests {
         let blocks = split_into_turns(text);
         assert_eq!(blocks.len(), 2);
         assert!(blocks[0].text.contains("Bは震える手でカップを置いた。"));
-        assert!(blocks[0].text.contains("Aは視線も上げずにスマホを操作した。"));
+        assert!(
+            blocks[0]
+                .text
+                .contains("Aは視線も上げずにスマホを操作した。")
+        );
         assert!(blocks[1].text.contains("「本気で壊れそうなんだ」"));
         assert!(blocks[1].text.contains("Aはそのまま立ち上がった。"));
     }
 
     #[test]
     fn splitter_chunks_long_narration_without_dialogue() {
-        let para = "雨の降る夜だった。窓の外では街灯が滲んで揺れ、時計の秒針だけが規則正しく響いていた。";
+        let para =
+            "雨の降る夜だった。窓の外では街灯が滲んで揺れ、時計の秒針だけが規則正しく響いていた。";
         let long_text = std::iter::repeat_n(para, 18).collect::<Vec<_>>().join("\n");
         let blocks = split_into_turns(&long_text);
         assert!(blocks.len() >= 2);
-        assert!(blocks.iter().enumerate().all(|(i, b)| b.turn_index == i + 1));
+        assert!(
+            blocks
+                .iter()
+                .enumerate()
+                .all(|(i, b)| b.turn_index == i + 1)
+        );
     }
 
     #[test]
@@ -323,6 +349,11 @@ mod bench_tests {
         assert!((3500..=6000).contains(&chars), "chars={chars}");
         let blocks = split_into_turns(&manuscript);
         assert!(blocks.len() >= 10);
-        assert!(blocks.iter().enumerate().all(|(i, b)| b.turn_index == i + 1));
+        assert!(
+            blocks
+                .iter()
+                .enumerate()
+                .all(|(i, b)| b.turn_index == i + 1)
+        );
     }
 }
